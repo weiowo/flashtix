@@ -19,7 +19,7 @@ from sqlalchemy import (
     text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
 
@@ -115,7 +115,7 @@ class Event(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         server_default=func.now(),  # 建立時：填入現在時間
-        onupdate=func.now(),  # 修改時：？
+        onupdate=func.now(),  # 透過 ORM 修改時自動更新（Python 端；直接下 SQL 不會觸發）
         nullable=False,
     )
 
@@ -166,6 +166,9 @@ class Order(Base):
     )
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = created_at_column()
+
+    # lazy="raise"：禁止「不小心」觸發隱藏查詢（async 下會直接出錯），要用時必須明確 selectinload
+    items: Mapped[list["OrderItem"]] = relationship(lazy="raise", order_by="OrderItem.id")
 
 
 class OrderItem(Base):
