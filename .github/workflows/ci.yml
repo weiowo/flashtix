@@ -1,0 +1,54 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --locked
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+
+  test:
+    runs-on: ubuntu-latest
+    # 跑測試時順便起一個 Postgres 容器（概念同本機的 docker-compose）
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: flashtix
+          POSTGRES_PASSWORD: flashtix
+          POSTGRES_DB: flashtix
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U flashtix"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+    env:
+      # CI 用的臨時資料庫，不是機密，直接寫在這裡即可（真正的機密才放 GitHub Secrets）
+      DATABASE_URL: postgresql+asyncpg://flashtix:flashtix@localhost:5432/flashtix
+      TEST_DATABASE_URL: postgresql+asyncpg://flashtix:flashtix@localhost:5432/flashtix_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --locked
+      - name: Migrations apply cleanly and match the models
+        run: |
+          uv run alembic upgrade head
+          uv run alembic check
+          uv run alembic downgrade base
+          uv run alembic upgrade head
+      - name: Tests
+        run: uv run pytest -v
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image
+        run: docker build -t flashtix:ci .

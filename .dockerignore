@@ -1,0 +1,15 @@
+# 不送進 docker build 的檔案：減少 build context、避免把機密或本機環境打包進 image
+.git
+.github
+.venv
+**/__pycache__
+**/*.pyc
+.pytest_cache
+.ruff_cache
+.env
+.env.*
+!.env.example
+tests
+docs
+data_lake
+*.md

@@ -1,0 +1,43 @@
+# syntax=docker/dockerfile:1
+
+# ---------- Stage 1: builder —— 安裝依賴（需要 uv、會產生快取，這些都不進最終 image） ----------
+FROM python:3.13-slim AS builder
+
+COPY --from=ghcr.io/astral-sh/uv:0.13.10 /uv /bin/uv
+
+# 預先編譯 .pyc 加快啟動；從快取「複製」而非連結；禁止 uv 自己下載 Python（用 base image 的）
+ENV UV_COMPILE_BYTECODE=1 \
+    UV_LINK_MODE=copy \
+    UV_PYTHON_DOWNLOADS=0
+
+WORKDIR /app
+
+# 先只複製依賴清單：程式碼改了但依賴沒變時，這一層可以直接用快取，build 快很多
+COPY pyproject.toml uv.lock ./
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv sync --locked --no-dev --no-install-project
+
+
+# ---------- Stage 2: runtime —— 只放執行需要的東西 ----------
+FROM python:3.13-slim AS runtime
+
+# 不用 root 執行：就算服務被攻破，攻擊者拿到的權限也有限
+RUN useradd --create-home --uid 1000 app
+
+WORKDIR /app
+COPY --from=builder /app/.venv /app/.venv
+COPY alembic.ini ./
+COPY alembic ./alembic
+COPY app ./app
+COPY scripts ./scripts
+
+ENV PATH="/app/.venv/bin:$PATH" \
+    PYTHONUNBUFFERED=1
+
+USER app
+EXPOSE 8000
+
+HEALTHCHECK --interval=10s --timeout=3s --start-period=10s --retries=3 \
+    CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"
+
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
