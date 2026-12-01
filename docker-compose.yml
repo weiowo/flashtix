@@ -42,6 +42,9 @@ services:
       REDIS_URL: redis://redis:6379/0
       JWT_SECRET: ${JWT_SECRET:-dev-only-change-me-please-32bytes!}
       PAYMENT_WEBHOOK_SECRET: ${PAYMENT_WEBHOOK_SECRET:-dev-webhook-secret}
+      # 從 .env 帶進容器；沒設定時 AI 端點會回 503，其他功能照常
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      LLM_CLOUD_MODEL: ${LLM_CLOUD_MODEL:-claude-haiku-5-5}
     # 先跑 migration 再啟動 API（單一實例時最簡單；多實例時應改成獨立的 migration job）
     command: ["sh", "-c", "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000"]
     ports:

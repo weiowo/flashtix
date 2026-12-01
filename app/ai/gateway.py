@@ -233,7 +233,8 @@ class LLMGateway:
 
 def build_gateway(settings: Settings) -> LLMGateway:
     cloud = None
-    if settings.anthropic_api_key is not None:
+    # 空字串也視為「沒設定」（docker-compose 沒帶值時會傳空字串進來）
+    if settings.anthropic_api_key and settings.anthropic_api_key.get_secret_value():
         cloud = AnthropicProvider(
             api_key=settings.anthropic_api_key.get_secret_value(),
             model=settings.llm_cloud_model,
