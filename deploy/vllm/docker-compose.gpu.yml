@@ -1,0 +1,43 @@
+# 地端 LLM 推論（需要 NVIDIA GPU + nvidia-container-toolkit）。
+# 本專案的展示環境沒有 GPU，所以這份設定「沒有實際部署」，用途是：
+#   1. 說明地端推論會怎麼部署、參數為什麼這樣設
+#   2. 有 GPU 時可以直接啟動：docker compose -f deploy/vllm/docker-compose.gpu.yml up -d
+# 啟動後，在 .env 設定 LLM_LOCAL_BASE_URL=http://localhost:8001/v1、LLM_LOCAL_MODEL=<下面的 --served-model-name>
+# 沒有 GPU 想在 Mac 上試：Ollama 也提供相同的 OpenAI 相容 API（LLM_LOCAL_BASE_URL=http://localhost:11434/v1）
+#
+# 記憶體估算：uv run python -m scripts.estimate_vram --model qwen2.5-7b --quant awq
+
+services:
+  vllm:
+    image: vllm/vllm-openai:${VLLM_VERSION:-v0.6.3}
+    command:
+      - --model=Qwen/Qwen2.5-7B-Instruct-AWQ  # AWQ 4-bit 量化：權重約 5 GiB，24 GiB 的卡也放得下
+      - --quantization=awq
+      - --served-model-name=qwen2.5-7b-awq
+      - --gpu-memory-utilization=0.85         # 預留 15% 給 CUDA context 與尖峰，避免 OOM
+      - --max-model-len=8192                  # 單一請求的最長 token 數（決定每個序列的 KV cache 上限）
+      - --max-num-seqs=32                     # 同時處理的序列數（越大吞吐越高，但 KV cache 越大）
+      - --port=8000
+    ports:
+      - "8001:8000"
+    environment:
+      HUGGING_FACE_HUB_TOKEN: ${HUGGING_FACE_HUB_TOKEN:-}
+    volumes:
+      - hf-cache:/root/.cache/huggingface     # 模型只下載一次
+    ipc: host                                 # vLLM 需要較大的共享記憶體
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 10
+      start_period: 300s                      # 第一次啟動要下載並載入模型
+
+volumes:
+  hf-cache:

@@ -229,3 +229,30 @@ class AuditLog(Base):
     created_at: Mapped[datetime] = created_at_column()
 
     __table_args__ = (Index("ix_audit_logs_target", "target_type", "target_id"),)
+
+
+class LLMCall(Base):
+    """LLMOps：每一次 LLM 呼叫（含被護欄擋下、失敗、降級）一筆。只存指標，絕不存 prompt 原文。"""
+
+    __tablename__ = "llm_calls"
+    __table_args__ = (
+        Index("ix_llm_calls_user_created", "user_id", "created_at"),  # 每人每分鐘限流
+        Index("ix_llm_calls_created_at", "created_at"),  # 每日預算加總、儀表板
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    request_id: Mapped[str | None] = mapped_column(String(64))
+    task: Mapped[str] = mapped_column(String(32))  # 例如 classify / rag_answer / agent
+    route: Mapped[str] = mapped_column(String(16))  # local / cloud / none（被擋下）
+    model_name: Mapped[str | None] = mapped_column(String(100))
+    status: Mapped[str] = mapped_column(String(16))  # ok / error / blocked / refused
+    prompt_tokens: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+    completion_tokens: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+    ttft_ms: Mapped[float | None] = mapped_column(Numeric(10, 1))
+    total_latency_ms: Mapped[float | None] = mapped_column(Numeric(10, 1))
+    estimated_cost_usd: Mapped[Decimal] = mapped_column(Numeric(12, 6), server_default=text("0"))
+    guardrail_triggered: Mapped[str | None] = mapped_column(String(64))
+    fallback_used: Mapped[bool] = mapped_column(server_default=text("false"))
+    error: Mapped[str | None] = mapped_column(String(200))
+    created_at: Mapped[datetime] = created_at_column()
