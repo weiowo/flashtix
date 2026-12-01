@@ -7,7 +7,7 @@ import re
 from dataclasses import dataclass, field
 
 from app.ai.embeddings import EMBEDDING_DIM
-from app.ai.providers import LLMError, LLMResult
+from app.ai.providers import ChatResult, LLMError, LLMResult, ToolCall
 
 
 @dataclass
@@ -70,3 +70,38 @@ class FakeEmbedder:
 
     async def embed_query(self, text: str) -> list[float]:
         return self._vec(text)
+
+
+@dataclass
+class FakeAgentProvider:
+    """依劇本回應的假模型：每一輪回傳預先寫好的「呼叫工具」或「最終回答」。
+
+    script 的每一項：
+      - str：最終回答（stop_reason=end_turn）
+      - list[tuple[name, input]]：要呼叫的工具（stop_reason=tool_use）
+    """
+
+    script: list
+    kind: str = "cloud"
+    model: str = "claude-haiku-5-5"
+    calls: list[list] = field(default_factory=list)  # 每一輪收到的 messages（快照）
+
+    async def chat(self, *, system, messages, tools, max_tokens, effort) -> ChatResult:
+        import copy
+
+        self.calls.append(copy.deepcopy(messages))
+        step = self.script[min(len(self.calls), len(self.script)) - 1]
+        if isinstance(step, str):
+            content = [{"type": "text", "text": step}]
+            return ChatResult(step, [], "end_turn", content, self.model, 500, 50, 30.0)
+        tool_calls = [
+            ToolCall(id=f"toolu_{len(self.calls)}_{i}", name=name, input=inp)
+            for i, (name, inp) in enumerate(step)
+        ]
+        content = [
+            {"type": "tool_use", "id": c.id, "name": c.name, "input": c.input} for c in tool_calls
+        ]
+        return ChatResult("", tool_calls, "tool_use", content, self.model, 500, 50, 30.0)
+
+    async def complete(self, **_kwargs) -> LLMResult:
+        raise AssertionError("agent should use chat(), not complete()")

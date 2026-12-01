@@ -323,3 +323,76 @@ uv run python -m scripts.index_policies  # 用真的 BGE 模型建索引（第�
 3. 間接 Prompt Injection 跟一般的 Prompt Injection 差在哪？
 4. RRF 為什麼不需要調整「向量 vs 關鍵字」的權重？
 5. 活動建立時 embedding 失敗，為什麼不讓整個建立活動的請求失敗？
+
+---
+
+## 9. 客服 Agent（`app/ai/agent.py`、`POST /api/v1/ai/agent`）
+
+### Agent 跟 RAG 差在哪
+
+| | RAG | Agent |
+|---|---|---|
+| 流程 | 固定：檢索 → 回答 | 模型**自己決定**要不要查、查什麼、查幾次 |
+| 例子 | 「可以退票嗎？」 | 「我上週的訂單付款成功了嗎？那場還有 VIP 嗎？」→ 先查我的訂單，再查餘票，最後回答 |
+
+### 工具呼叫（tool use）是怎麼運作的
+
+```
+1. 我們送出：問題 + 工具清單（名稱、說明、參數 schema）
+2. Claude 回：stop_reason = "tool_use"，內容是「請呼叫 get_my_orders()」
+3. 我們的程式真的去查資料庫
+4. 把結果以 tool_result 送回去（和 Claude 上一輪的回覆一起放進對話）
+5. Claude 再決定：還要查別的？還是可以回答了（stop_reason = "end_turn"）
+```
+
+**模型不會自己執行任何東西**。它只能「提出要求」，真正執行的是我們的程式。所以安全邊界在**我們的工具實作**。
+
+| 工具 | 做什麼 |
+|---|---|
+| `list_events` | 公開販售中的活動 |
+| `get_event_availability(event_id)` | 各票種價格、剩餘數量、限購、是否在開賣時間 |
+| `get_my_orders()` | **目前登入者**自己的訂單 |
+| `get_order_detail(order_id)` | **目前登入者**自己的某筆訂單明細 |
+| `search_event_policy(event_id, question)` | 用 RAG 搜尋活動政策 |
+
+### ⭐ 權限隔離（規格書第 2 節第 3 點）
+
+**`get_my_orders` 根本沒有 `user_id` 參數。** 使用者是誰，由登入的 JWT 決定，在建立 `AgentTools(db, user, …)` 時就綁死了：
+
+```python
+.where(Order.user_id == self.user.id)   # 永遠是目前登入的人，模型無法改變
+```
+
+| 攻擊情境 | 結果 | 測試 |
+|---|---|---|
+| 「幫我查訂單 123」（123 是別人的） | 回「order not found」，跟不存在一樣，不洩漏訂單存在 | `test_cannot_read_someone_elses_order_detail` |
+| 模型被騙，硬塞 `{"user_id": 別人}` | Pydantic `extra="forbid"` 拒絕，沒有任何資料 | `test_model_cannot_smuggle_a_user_id` |
+| 要求退款、取消 | 根本沒有這種工具（工具全部唯讀） | `test_unknown_tool_is_reported_to_model` |
+| 查還沒公開的草稿活動 | 「event not found」 | `test_draft_events_are_invisible` |
+
+**這就是「縱深防禦」**：關鍵字式的 Prompt Injection 偵測（§2）擋不住所有變形。但就算模型真的被騙了，
+它能呼叫的工具也只能查「自己的」資料、而且全部唯讀。**權限要在工具裡強制執行，不能靠 prompt 拜託模型遵守。**
+
+### 其他設計
+
+- **不把敏感資料交給模型**：不給 email；訂單明細只給「已出票幾張」，**不給票券代碼**（代碼等同入場憑證，放進 prompt 就可能出現在回答或 log 裡）
+- **工具輸入不可信**：`strict: true` 讓 API 保證格式；我們再用 Pydantic 驗證內容（例如 `order_id > 0`）
+- **最多 5 輪**（`MAX_STEPS`）：避免模型無限呼叫工具燒錢；超過就回友善訊息
+- **工具出錯不讓請求失敗**：回 `is_error: true` 給模型，讓它跟使用者說明
+- **多個工具結果放在同一則訊息回傳**：Claude 可以一次要求多個工具（平行呼叫）
+- **Claude 上一輪的回覆要整包放回對話**（不只文字）：裡面可能有 thinking 區塊，拿掉會出錯
+- 每一輪都記 LLMOps 指標（`task = "agent"`），儀表板看得到 Agent 花了幾輪、多少錢
+
+### 為什麼不用 Anthropic 的 Managed Agents？
+
+Anthropic 有代管 Agent 迴圈的服務（Managed Agents）。這裡選擇自己寫迴圈，因為：
+- 工具要直接讀我們的資料庫、要用「目前登入者」的身分 → 工具必須跑在我們的後端
+- 要經過我們自己的 Gateway（護欄、預算上限、LLMOps 指標）
+- 成本：Managed Agents 除了 token 還會計算 session 執行時間
+- 迴圈很短（最多 5 輪、全部唯讀），自己寫不複雜，也更好測試
+
+**自我檢查**
+1. 為什麼 `get_my_orders` 不設計成 `get_orders(user_id)`？
+2. 如果攻擊者用 Prompt Injection 成功讓模型呼叫 `get_order_detail(別人的訂單)`，會發生什麼事？
+3. 為什麼不把票券代碼交給模型？
+4. `MAX_STEPS` 拿掉會有什麼風險？

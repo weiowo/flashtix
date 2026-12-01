@@ -8,6 +8,8 @@ from fastapi import APIRouter, Depends
 from pydantic import AwareDatetime, BaseModel, Field
 from sqlalchemy import case, func, select
 
+from app.ai.agent import run_agent
+from app.ai.embeddings import Embedder, get_embedder
 from app.ai.gateway import LLMGateway, TaskKind, get_gateway
 from app.ai.guardrails import detect_prompt_injection, mask_pii
 from app.api.deps import DB, CurrentUser, require_roles
@@ -292,3 +294,40 @@ async def event_draft(
         raise UnprocessableError("AI 產生的草稿格式不正確，請把描述寫得更具體一點再試一次") from exc
     # 人在迴圈（human-in-the-loop）：只回傳草稿，由主辦方確認後才真的建立活動
     return EventDraftResponse(draft=draft, model=resp.model, route=resp.route)
+
+
+# ---------------------------------------------------------------- 客服 Agent
+
+
+class ToolTraceOut(BaseModel):
+    name: str
+    input: dict
+    ok: bool
+
+
+class AgentOut(BaseModel):
+    answer: str
+    steps: int
+    model: str | None
+    tool_calls: list[ToolTraceOut]
+    pii_masked: dict[str, int]
+
+
+@router.post("/agent", summary="客服 Agent：可查自己的訂單、活動餘票與政策（唯讀，權限隔離）")
+async def agent(
+    data: MessageIn,
+    db: DB,
+    user: CurrentUser,
+    gateway: Gateway,
+    embedder: Annotated[Embedder, Depends(get_embedder)],
+) -> AgentOut:
+    result = await run_agent(
+        gateway=gateway, db=db, user=user, embedder=embedder, message=data.message
+    )
+    return AgentOut(
+        answer=result.answer,
+        steps=result.steps,
+        model=result.model,
+        tool_calls=[ToolTraceOut(name=t.name, input=t.input, ok=t.ok) for t in result.tool_calls],
+        pii_masked=result.pii_masked,
+    )

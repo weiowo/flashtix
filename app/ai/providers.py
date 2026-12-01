@@ -24,6 +24,27 @@ class LLMResult:
     total_latency_ms: float
 
 
+@dataclass
+class ToolCall:
+    id: str
+    name: str
+    input: dict
+
+
+@dataclass
+class ChatResult:
+    """一輪對話的結果；assistant_content 要原封不動放回 messages（含 thinking 區塊）。"""
+
+    text: str
+    tool_calls: list[ToolCall]
+    stop_reason: str
+    assistant_content: list
+    model: str
+    prompt_tokens: int
+    completion_tokens: int
+    total_latency_ms: float
+
+
 class LLMError(Exception):
     """供應者失敗（逾時、連線錯誤、服務錯誤）。Gateway 會據此決定是否降級。"""
 
@@ -103,6 +124,47 @@ class AnthropicProvider:
             prompt_tokens=final.usage.input_tokens,
             completion_tokens=final.usage.output_tokens,
             ttft_ms=ttft,
+            total_latency_ms=_ms_since(start),
+        )
+
+    async def chat(
+        self,
+        *,
+        system: str,
+        messages: list,
+        tools: list[dict],
+        max_tokens: int,
+        effort: Effort,
+    ) -> ChatResult:
+        """Agent 用的一輪對話（含工具）。用非串流呼叫：工具輸入很小，也不需要逐字顯示。"""
+        start = time.perf_counter()
+        try:
+            final = await self._client.messages.create(
+                model=self.model,
+                max_tokens=max_tokens,
+                system=system,
+                messages=messages,
+                tools=tools,
+                output_config={"effort": effort},
+            )
+        except anthropic.APIStatusError as exc:
+            raise LLMError(f"cloud LLM returned HTTP {exc.status_code}") from exc
+        except anthropic.APIConnectionError as exc:
+            raise LLMError("cloud LLM unreachable") from exc
+        if final.stop_reason == "refusal":
+            raise LLMRefusal("cloud LLM declined the request")
+        return ChatResult(
+            text="".join(b.text for b in final.content if b.type == "text"),
+            tool_calls=[
+                ToolCall(id=b.id, name=b.name, input=dict(b.input))
+                for b in final.content
+                if b.type == "tool_use"
+            ],
+            stop_reason=final.stop_reason or "",
+            assistant_content=list(final.content),  # 整包放回去，不只取文字
+            model=self.model,
+            prompt_tokens=final.usage.input_tokens,
+            completion_tokens=final.usage.output_tokens,
             total_latency_ms=_ms_since(start),
         )
 

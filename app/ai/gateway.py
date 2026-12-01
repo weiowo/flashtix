@@ -16,9 +16,10 @@ from functools import lru_cache
 
 from sqlalchemy import func, select
 
-from app.ai.guardrails import detect_prompt_injection, mask_pii
+from app.ai.guardrails import MaskResult, detect_prompt_injection, mask_pii
 from app.ai.providers import (
     AnthropicProvider,
+    ChatResult,
     Effort,
     LLMError,
     LLMProvider,
@@ -99,24 +100,8 @@ class LLMGateway:
         documents: str | None = None,
     ) -> GatewayResponse:
         """documents：RAG 檢索到的內容（系統提供、非使用者輸入），會放在使用者問題之前。"""
-        # (1) 輸入護欄
-        injection = detect_prompt_injection(user_text)
-        if injection.blocked:
-            await self._record(
-                user_id=user_id,
-                task=task_name,
-                route="none",
-                status="blocked",
-                guardrail="prompt_injection",
-            )
-            raise UnprocessableError(
-                "這則訊息被安全機制攔截，請換個方式描述你的問題",
-                details={"guardrail": "prompt_injection", "rules": injection.rules},
-            )
-        masked = mask_pii(user_text)
-
-        # (2) 用量保護（在花錢之前檢查）
-        await self._check_limits(user_id)
+        # (1) 輸入護欄 (2) 用量保護
+        masked = await self.guard_input(user_id=user_id, task_name=task_name, user_text=user_text)
 
         providers = self._route(task)
         if not providers:
@@ -180,6 +165,86 @@ class LLMGateway:
             )
 
         raise ServiceUnavailableError("AI 服務暫時無法使用，請稍後再試")
+
+    async def guard_input(
+        self, *, user_id: int | None, task_name: str, user_text: str
+    ) -> MaskResult:
+        """護欄 + 用量保護；通過才回傳遮罩後的文字。所有 LLM 功能（含 Agent）都先經過這裡。"""
+        injection = detect_prompt_injection(user_text)
+        if injection.blocked:
+            await self._record(
+                user_id=user_id,
+                task=task_name,
+                route="none",
+                status="blocked",
+                guardrail="prompt_injection",
+            )
+            raise UnprocessableError(
+                "這則訊息被安全機制攔截，請換個方式描述你的問題",
+                details={"guardrail": "prompt_injection", "rules": injection.rules},
+            )
+        masked = mask_pii(user_text)
+        await self._check_limits(user_id)  # 在花錢之前檢查
+        return masked
+
+    async def chat_step(
+        self,
+        *,
+        user_id: int | None,
+        task_name: str,
+        system: str,
+        messages: list,
+        tools: list[dict],
+        guardrail: str | None,
+        max_tokens: int = 2048,
+        effort: Effort = "low",
+    ) -> ChatResult:
+        """Agent 的一輪：只走雲端（工具呼叫屬於複雜任務），每輪都記 LLMOps 指標。"""
+        provider = self.cloud
+        if provider is None or not hasattr(provider, "chat"):
+            raise ServiceUnavailableError("AI 服務目前未啟用")
+        try:
+            result: ChatResult = await provider.chat(
+                system=system, messages=messages, tools=tools, max_tokens=max_tokens, effort=effort
+            )
+        except LLMRefusal:
+            await self._record(
+                user_id=user_id,
+                task=task_name,
+                route="cloud",
+                status="refused",
+                model=provider.model,
+                guardrail=guardrail,
+            )
+            raise UnprocessableError("抱歉，這個問題我沒辦法回答") from None
+        except LLMError as exc:
+            await self._record(
+                user_id=user_id,
+                task=task_name,
+                route="cloud",
+                status="error",
+                model=provider.model,
+                guardrail=guardrail,
+                error=str(exc)[:200],
+            )
+            raise ServiceUnavailableError("AI 服務暫時無法使用，請稍後再試") from exc
+        await self._record(
+            user_id=user_id,
+            task=task_name,
+            route="cloud",
+            status="ok",
+            model=result.model,
+            guardrail=guardrail,
+            result=LLMResult(
+                text=result.text,
+                model=result.model,
+                prompt_tokens=result.prompt_tokens,
+                completion_tokens=result.completion_tokens,
+                ttft_ms=None,
+                total_latency_ms=result.total_latency_ms,
+            ),
+        )
+        return result
 
     async def _check_limits(self, user_id: int | None) -> None:
         now = datetime.now(UTC)
