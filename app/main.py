@@ -1,12 +1,40 @@
+import asyncio
+import contextlib
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from typing import Annotated
 
 from fastapi import Depends, FastAPI
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.session import get_db
+from app.api.v1 import api_router
+from app.core.config import get_settings
+from app.core.errors import register_error_handlers
+from app.core.request_id import RequestIDMiddleware
+from app.db.session import engine, get_db
+from app.services.scheduler import run_expiry_loop
 
-app = FastAPI(title="FlashTix", version="0.1.0")
+
+@asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    """啟動時開排程、關閉時收掉排程並關閉連線池。"""
+    settings = get_settings()
+    task = None
+    if settings.run_scheduler:
+        task = asyncio.create_task(run_expiry_loop(settings.expiry_scan_interval_seconds))
+    yield
+    if task:
+        task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await task
+    await engine.dispose()
+
+
+app = FastAPI(title="FlashTix", version="0.1.0", lifespan=lifespan)
+app.add_middleware(RequestIDMiddleware)
+register_error_handlers(app)
+app.include_router(api_router)
 
 
 @app.get("/health", tags=["system"])
