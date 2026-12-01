@@ -1,55 +1,12 @@
 """AI Gateway 整合測試：用假的 provider，不花任何 API 費用。"""
 
-import asyncio
-from collections.abc import Iterator
-from dataclasses import dataclass, field
-
 import pytest
 from httpx import AsyncClient
 from sqlalchemy import func, select
 
-from app.ai.gateway import LLMGateway, get_gateway
-from app.ai.providers import LLMError, LLMResult
 from app.db.models import LLMCall, UserRole
 from app.db.session import SessionLocal
-from app.main import app
-
-
-@dataclass
-class FakeProvider:
-    kind: str
-    model: str
-    reply: str = "refund"
-    fail: bool = False
-    delay: float = 0.0
-    seen: list[list[dict]] = field(default_factory=list)  # 記錄 provider 實際收到的內容
-
-    async def complete(self, *, system, messages, max_tokens, effort) -> LLMResult:
-        self.seen.append(messages)
-        await asyncio.sleep(self.delay)
-        if self.fail:
-            raise LLMError("simulated outage")
-        return LLMResult(
-            text=self.reply,
-            model=self.model,
-            prompt_tokens=1000,
-            completion_tokens=200,
-            ttft_ms=12.0,
-            total_latency_ms=40.0,
-        )
-
-
-@pytest.fixture
-def use_gateway() -> Iterator:
-    def _install(*, cloud=None, local=None, budget=1.0, per_minute=100) -> LLMGateway:
-        gw = LLMGateway(
-            cloud=cloud, local=local, daily_budget_usd=budget, user_requests_per_minute=per_minute
-        )
-        app.dependency_overrides[get_gateway] = lambda: gw
-        return gw
-
-    yield _install
-    app.dependency_overrides.pop(get_gateway, None)
+from tests.fakes import FakeProvider
 
 
 async def _calls(**where) -> list[LLMCall]:

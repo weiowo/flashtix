@@ -32,7 +32,13 @@ COPY app ./app
 COPY scripts ./scripts
 
 ENV PATH="/app/.venv/bin:$PATH" \
-    PYTHONUNBUFFERED=1
+    PYTHONUNBUFFERED=1 \
+    EMBEDDING_CACHE_DIR=/app/models
+
+# RAG 用的 embedding 模型（約 90 MB）在 build 時就下載進 image：
+# 容器啟動或冷啟動時不必再上網下載，也不怕 Hugging Face 暫時連不上
+RUN python -c "from fastembed import TextEmbedding; TextEmbedding('BAAI/bge-small-zh-v1.5', cache_dir='/app/models')" \
+    && chown -R app:app /app/models
 
 USER app
 EXPOSE 8000

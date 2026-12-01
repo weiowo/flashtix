@@ -2,17 +2,20 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from enum import StrEnum
 from typing import Annotated
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends
-from pydantic import BaseModel, Field
+from pydantic import AwareDatetime, BaseModel, Field
 from sqlalchemy import case, func, select
 
 from app.ai.gateway import LLMGateway, TaskKind, get_gateway
 from app.ai.guardrails import detect_prompt_injection, mask_pii
 from app.api.deps import DB, CurrentUser, require_roles
+from app.core.errors import UnprocessableError
 from app.db.models import LLMCall, User, UserRole
 
 router = APIRouter(prefix="/ai", tags=["ai"])
+TAIPEI = ZoneInfo("Asia/Taipei")
 
 Gateway = Annotated[LLMGateway, Depends(get_gateway)]
 Admin = Annotated[User, Depends(require_roles(UserRole.ADMIN))]
@@ -193,3 +196,99 @@ async def metrics(db: DB, _: Admin, gateway: Gateway) -> MetricsOut:
             for r in rows.all()
         ],
     )
+
+
+# ---------------------------------------------------------------- 活動草稿助手（Structured Output）
+
+# 給模型的 JSON Schema：Structured Outputs 保證回傳「格式」正確；「內容」是否合理再由 Pydantic 驗證
+EVENT_DRAFT_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "title": {"type": "string"},
+        "description": {"type": "string"},
+        "starts_at": {"type": "string", "description": "ISO 8601 with timezone offset"},
+        "ends_at": {"type": "string", "description": "ISO 8601 with timezone offset"},
+        "policy_text": {"type": "string"},
+        "ticket_types": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "name": {"type": "string"},
+                    "price": {"type": "integer"},
+                    "total_quantity": {"type": "integer"},
+                    "max_per_user": {"type": "integer"},
+                },
+                "required": ["name", "price", "total_quantity", "max_per_user"],
+                "additionalProperties": False,
+            },
+        },
+    },
+    "required": ["title", "description", "starts_at", "ends_at", "policy_text", "ticket_types"],
+    "additionalProperties": False,
+}
+
+DRAFT_SYSTEM = """You turn an organizer's free-form description into a structured event draft for a
+ticketing platform in Taiwan. Rules:
+- Times are Asia/Taipei (+08:00) unless stated otherwise; output ISO 8601 with offset.
+- If the end time is not given, assume the event lasts 3 hours.
+- Prices are integers in TWD. If max tickets per person is not given, use 4.
+- Write title, description and policy_text in Traditional Chinese.
+- policy_text: refund and entry rules mentioned by the organizer; if none, write a short default
+  (full refund until 7 days before the event; one person per ticket).
+- Do not invent ticket types the organizer did not mention; if none are mentioned, create one
+  "一般票" with price 0 and total_quantity 100."""
+
+
+class DraftTicketType(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    price: int = Field(ge=0, le=1_000_000)
+    total_quantity: int = Field(gt=0, le=1_000_000)
+    max_per_user: int = Field(gt=0, le=100)
+
+
+class EventDraftOut(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+    description: str
+    starts_at: AwareDatetime
+    ends_at: AwareDatetime
+    policy_text: str
+    ticket_types: list[DraftTicketType] = Field(min_length=1, max_length=20)
+
+
+class EventDraftResponse(BaseModel):
+    draft: EventDraftOut
+    model: str
+    route: str
+    note: str = "這是草稿，尚未建立活動。請確認後再呼叫 POST /api/v1/events 建立。"
+
+
+@router.post(
+    "/event-draft", summary="用自然語言產生活動草稿（Structured Output；不會自動建立活動）"
+)
+async def event_draft(
+    data: MessageIn,
+    user: Annotated[User, Depends(require_roles(UserRole.ORGANIZER, UserRole.ADMIN))],
+    gateway: Gateway,
+) -> EventDraftResponse:
+    today = datetime.now(UTC).astimezone(TAIPEI).date().isoformat()
+    resp = await gateway.generate(
+        user_id=user.id,
+        task_name="event_draft",
+        task=TaskKind.SIMPLE,  # 結構化抽取：規格書要求優先走地端
+        system=DRAFT_SYSTEM,
+        user_text=data.message,
+        documents=f"Today is {today} (Asia/Taipei).",
+        max_tokens=1500,
+        effort="low",
+        json_schema=EVENT_DRAFT_SCHEMA,
+    )
+    try:
+        # 模型輸出 = 不可信輸入：再用 Pydantic 驗證內容（時區、數字範圍、結束時間在開始之後）
+        draft = EventDraftOut.model_validate_json(resp.text)
+        if draft.ends_at <= draft.starts_at:
+            raise ValueError("ends_at must be after starts_at")
+    except ValueError as exc:  # pydantic.ValidationError 也是 ValueError
+        raise UnprocessableError("AI 產生的草稿格式不正確，請把描述寫得更具體一點再試一次") from exc
+    # 人在迴圈（human-in-the-loop）：只回傳草稿，由主辦方確認後才真的建立活動
+    return EventDraftResponse(draft=draft, model=resp.model, route=resp.route)

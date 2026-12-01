@@ -95,7 +95,10 @@ class LLMGateway:
         history: list[dict] | None = None,
         max_tokens: int = 1024,
         effort: Effort = "low",
+        json_schema: dict | None = None,
+        documents: str | None = None,
     ) -> GatewayResponse:
+        """documents：RAG 檢索到的內容（系統提供、非使用者輸入），會放在使用者問題之前。"""
         # (1) 輸入護欄
         injection = detect_prompt_injection(user_text)
         if injection.blocked:
@@ -119,14 +122,19 @@ class LLMGateway:
         if not providers:
             raise ServiceUnavailableError("AI 服務目前未啟用")
 
-        messages = [*(history or []), {"role": "user", "content": masked.text}]
+        content = masked.text if documents is None else f"{documents}\n\n{masked.text}"
+        messages = [*(history or []), {"role": "user", "content": content}]
         guardrail = "pii_masked" if masked.triggered else None
 
         # (3)(4) 路由與降級
         for attempt, provider in enumerate(providers):
             try:
                 result = await provider.complete(
-                    system=system, messages=messages, max_tokens=max_tokens, effort=effort
+                    system=system,
+                    messages=messages,
+                    max_tokens=max_tokens,
+                    effort=effort,
+                    json_schema=json_schema,
                 )
             except LLMRefusal:
                 await self._record(

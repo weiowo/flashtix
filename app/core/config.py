@@ -38,6 +38,10 @@ class Settings(BaseSettings):
     llm_daily_budget_usd: float = 1.0  # 全站每日花費上限，超過就停用 AI 功能
     llm_user_requests_per_minute: int = 5  # 每個使用者每分鐘最多呼叫幾次 AI
 
+    # --- RAG ---
+    embedding_model: str = "BAAI/bge-small-zh-v1.5"  # 中文 BGE，512 維，約 90 MB
+    embedding_cache_dir: str | None = None  # 模型下載位置；Docker 內預先下載到 /app/models
+
 
 @lru_cache
 def get_settings() -> Settings:

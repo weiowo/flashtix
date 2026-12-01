@@ -37,7 +37,13 @@ class LLMProvider(Protocol):
     model: str
 
     async def complete(
-        self, *, system: str, messages: list[dict], max_tokens: int, effort: Effort
+        self,
+        *,
+        system: str,
+        messages: list[dict],
+        max_tokens: int,
+        effort: Effort,
+        json_schema: dict | None = None,
     ) -> LLMResult: ...
 
 
@@ -56,10 +62,20 @@ class AnthropicProvider:
         )
 
     async def complete(
-        self, *, system: str, messages: list[dict], max_tokens: int, effort: Effort
+        self,
+        *,
+        system: str,
+        messages: list[dict],
+        max_tokens: int,
+        effort: Effort,
+        json_schema: dict | None = None,
     ) -> LLMResult:
         start = time.perf_counter()
         ttft: float | None = None
+        output_config: dict = {"effort": effort}
+        if json_schema is not None:
+            # Structured Outputs：保證回傳符合 schema 的 JSON（不用再祈禱模型照格式回）
+            output_config["format"] = {"type": "json_schema", "schema": json_schema}
         try:
             # 用串流才量得到 TTFT（第一個字出現的時間）
             async with self._client.messages.stream(
@@ -67,7 +83,7 @@ class AnthropicProvider:
                 max_tokens=max_tokens,
                 system=system,
                 messages=messages,
-                output_config={"effort": effort},
+                output_config=output_config,
             ) as stream:
                 async for _ in stream.text_stream:
                     if ttft is None:
@@ -102,7 +118,13 @@ class OpenAICompatibleProvider:
         self._timeout = timeout_seconds
 
     async def complete(
-        self, *, system: str, messages: list[dict], max_tokens: int, effort: Effort
+        self,
+        *,
+        system: str,
+        messages: list[dict],
+        max_tokens: int,
+        effort: Effort,
+        json_schema: dict | None = None,
     ) -> LLMResult:
         start = time.perf_counter()
         ttft: float | None = None
@@ -115,6 +137,11 @@ class OpenAICompatibleProvider:
             "stream": True,
             "stream_options": {"include_usage": True},
         }
+        if json_schema is not None:  # vLLM / Ollama 支援 OpenAI 格式的 JSON schema 約束
+            payload["response_format"] = {
+                "type": "json_schema",
+                "json_schema": {"name": "output", "schema": json_schema},
+            }
         try:
             async with (
                 httpx.AsyncClient(timeout=self._timeout) as client,

@@ -1,6 +1,11 @@
-from fastapi import APIRouter, status
+import logging
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, status
 from sqlalchemy import select
 
+from app.ai.embeddings import Embedder, get_embedder
+from app.ai.rag import index_event_policy
 from app.api.deps import DB, OrganizerOrAdmin
 from app.core.errors import ConflictError, ForbiddenError, NotFoundError
 from app.db.models import Event, EventStatus, TicketType, User, UserRole
@@ -14,6 +19,21 @@ from app.schemas import (
 from app.services.audit import add_audit_log
 
 router = APIRouter(prefix="/events", tags=["events"])
+logger = logging.getLogger(__name__)
+EmbedderDep = Annotated[Embedder, Depends(get_embedder)]
+
+
+async def _reindex_policy(
+    db: DB, event_id: int, policy_text: str | None, embedder: Embedder
+) -> None:
+    """活動資料已經 commit 之後才建向量索引：embedding 失敗不應該讓「建立活動」跟著失敗。
+    失敗時活動照樣存在，之後可以用 POST /events/{id}/policy/reindex 補建。"""
+    try:
+        await index_event_policy(db, event_id=event_id, policy_text=policy_text, embedder=embedder)
+        await db.commit()
+    except Exception:
+        await db.rollback()
+        logger.exception("failed to index policy for event %s", event_id)
 
 
 async def _get_owned_event(db: DB, event_id: int, user: User) -> Event:
@@ -59,7 +79,9 @@ async def list_ticket_types(event_id: int, db: DB) -> list[TicketTypeOut]:
 
 
 @router.post("", status_code=status.HTTP_201_CREATED)
-async def create_event(data: EventCreate, db: DB, user: OrganizerOrAdmin) -> EventOut:
+async def create_event(
+    data: EventCreate, db: DB, user: OrganizerOrAdmin, embedder: EmbedderDep
+) -> EventOut:
     event = Event(organizer_id=user.id, **data.model_dump())
     db.add(event)
     await db.flush()
@@ -68,12 +90,15 @@ async def create_event(data: EventCreate, db: DB, user: OrganizerOrAdmin) -> Eve
     )
     await db.commit()
     await db.refresh(event)
-    return EventOut.model_validate(event)
+    out = EventOut.model_validate(event)  # 先組好回應：建索引若失敗會 rollback，物件屬性會過期
+    if event.policy_text:
+        await _reindex_policy(db, event.id, event.policy_text, embedder)
+    return out
 
 
 @router.patch("/{event_id}")
 async def update_event(
-    event_id: int, data: EventUpdate, db: DB, user: OrganizerOrAdmin
+    event_id: int, data: EventUpdate, db: DB, user: OrganizerOrAdmin, embedder: EmbedderDep
 ) -> EventOut:
     event = await _get_owned_event(db, event_id, user)
     changes = data.model_dump(exclude_unset=True)  # 只更新有傳的欄位
@@ -89,7 +114,10 @@ async def update_event(
     )
     await db.commit()
     await db.refresh(event)
-    return EventOut.model_validate(event)
+    out = EventOut.model_validate(event)
+    if "policy_text" in changes:  # 政策有改才需要重建索引
+        await _reindex_policy(db, event.id, event.policy_text, embedder)
+    return out
 
 
 @router.post("/{event_id}/publish")
