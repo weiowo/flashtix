@@ -27,6 +27,17 @@ class Settings(BaseSettings):
     expiry_scan_interval_seconds: int = 30  # 逾時釋放排程多久掃一次
     run_scheduler: bool = True  # 測試時關掉，改成手動呼叫
 
+    # --- AI / LLM ---
+    anthropic_api_key: SecretStr | None = None  # 沒設定時雲端模型不可用，API 會回友善錯誤
+    llm_cloud_model: str = "claude-haiku-5-5"  # 想換 Opus：.env 設 LLM_CLOUD_MODEL=claude-opus-5-5
+    # 地端模型（vLLM / Ollama 的 OpenAI 相容端點），例如 http://localhost:11434/v1；不設定就全走雲端
+    llm_local_base_url: str | None = None
+    llm_local_model: str = "qwen2.5:3b"
+    llm_local_timeout_seconds: float = 8.0
+    llm_cloud_timeout_seconds: float = 30.0
+    llm_daily_budget_usd: float = 1.0  # 全站每日花費上限，超過就停用 AI 功能
+    llm_user_requests_per_minute: int = 5  # 每個使用者每分鐘最多呼叫幾次 AI
+
 
 @lru_cache
 def get_settings() -> Settings:
