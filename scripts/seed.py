@@ -21,6 +21,17 @@ SEED_USERS = [
     ("admin@flashtix.dev", UserRole.ADMIN),
 ]
 SEED_EVENT_TITLE = "FlashTix Demo Concert"
+# RAG 展示用的活動政策：內容夠多元，才看得出檢索有沒有找對段落
+DEMO_POLICY = """退票政策：活動開始 7 天前（含）可申請全額退票，需酌收 10% 手續費。
+活動開始前 7 天內恕不受理退票，但可透過平台轉讓給他人。
+退款將於 14 個工作天內退回原付款方式。
+入場規定：請出示 QR Code 電子票券，每張票限一人入場，票券截圖無效。
+開放入場時間為演出前 90 分鐘，演出開始後 30 分鐘停止入場。
+未滿 7 歲兒童謝絕入場，7 至 12 歲須由成人陪同。
+場館規定：禁止攜帶外食、寵物、自拍棒與專業攝影器材。
+可攜帶未開封的瓶裝水，場內不提供寄物服務。
+若因天災等不可抗力因素取消演出，將全額退款，不收手續費。
+發票將於活動結束後 7 天內以電子發票寄送至註冊信箱。"""
 
 
 async def seed() -> None:
@@ -36,16 +47,16 @@ async def seed() -> None:
         await db.flush()
 
         event = await db.scalar(select(Event).where(Event.title == SEED_EVENT_TITLE))
+        if event is not None and event.policy_text != DEMO_POLICY:
+            event.policy_text = DEMO_POLICY  # 舊的 seed 活動也更新成新版政策
+            print("~ updated demo event policy (run scripts.index_policies to re-index)")
         if event is None:
             now = datetime.now(UTC)
             event = Event(
                 organizer_id=users[UserRole.ORGANIZER].id,
                 title=SEED_EVENT_TITLE,
                 description="本機開發用的示範活動",
-                policy_text=(
-                    "退票政策：活動開始 7 天前可全額退票，之後不予退票。\n"
-                    "入場規定：請攜帶 QR Code 票券，每張票限一人入場。"
-                ),
+                policy_text=DEMO_POLICY,
                 status=EventStatus.PUBLISHED,
                 starts_at=now + timedelta(days=30),
                 ends_at=now + timedelta(days=30, hours=3),

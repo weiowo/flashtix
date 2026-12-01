@@ -8,6 +8,7 @@ Create Date: ${create_date}
 from typing import Sequence, Union
 
 from alembic import op
+import pgvector.sqlalchemy  # noqa: F401  autogenerate 產生的 VECTOR 欄位需要
 import sqlalchemy as sa
 ${imports if imports else ""}
 

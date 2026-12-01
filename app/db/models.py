@@ -3,6 +3,7 @@ from decimal import Decimal
 from enum import StrEnum
 from typing import Any
 
+from pgvector.sqlalchemy import Vector
 from sqlalchemy import (
     BigInteger,
     CheckConstraint,
@@ -21,6 +22,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from app.ai.embeddings import EMBEDDING_DIM
 from app.db.base import Base
 
 # ---------------------------------------------------------------------------
@@ -255,4 +257,27 @@ class LLMCall(Base):
     guardrail_triggered: Mapped[str | None] = mapped_column(String(64))
     fallback_used: Mapped[bool] = mapped_column(server_default=text("false"))
     error: Mapped[str | None] = mapped_column(String(200))
+    created_at: Mapped[datetime] = created_at_column()
+
+
+class DocumentChunk(Base):
+    """RAG：活動政策文字切成小段，每段存一個向量。"""
+
+    __tablename__ = "document_chunks"
+    __table_args__ = (
+        UniqueConstraint("event_id", "chunk_index"),
+        # HNSW：近似最近鄰索引，向量多時不用跟每一筆算距離；cosine 距離配 BGE 的 normalized 向量
+        Index(
+            "ix_document_chunks_embedding_hnsw",
+            "embedding",
+            postgresql_using="hnsw",
+            postgresql_ops={"embedding": "vector_cosine_ops"},
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    event_id: Mapped[int] = mapped_column(ForeignKey("events.id", ondelete="CASCADE"), index=True)
+    chunk_index: Mapped[int] = mapped_column(Integer)
+    content: Mapped[str] = mapped_column(Text)
+    embedding: Mapped[list[float]] = mapped_column(Vector(EMBEDDING_DIM))
     created_at: Mapped[datetime] = created_at_column()

@@ -208,3 +208,118 @@ uv run python -m scripts.estimate_vram --model llama-3.1-8b --quant fp16
 1. 把 `--max-num-seqs` 從 32 調到 64，VRAM 哪一塊會變大？大多少？
 2. 為什麼 AWQ 量化可以讓 7B 模型放進 24 GiB 的卡，FP16 卻很勉強？
 3. 什麼情況下你會建議改用地端模型？
+
+---
+
+## 7. RAG：根據活動政策回答（`app/ai/rag.py`、`app/api/v1/rag.py`）
+
+### 為什麼需要 RAG
+
+直接問模型「這場活動可以退票嗎？」，模型根本不知道這場活動的規定，只能**編一個看起來合理的答案**（hallucination）。
+RAG = 先把相關文件**檢索**出來，塞進 prompt，讓模型**照著文件**回答，並標註來源。
+
+```
+建索引（活動建立／修改政策時自動做）
+  policy_text → 依句子切塊 → BGE 轉成 512 維向量 → 存進 document_chunks（pgvector）
+
+問答
+  問題 → 轉向量 → 在「這個活動」的段落裡找最像的 → 取前 3 段
+       → <documents>…</documents> + 問題 → Claude → 回答 + 來源 [1][2]
+```
+
+### 試試看
+
+```bash
+uv run python -m scripts.seed            # 示範活動有 10 條政策
+uv run python -m scripts.index_policies  # 用真的 BGE 模型建索引（第一次會下載約 90 MB）
+```
+
+`GET /api/v1/events/2/policy/search?q=能帶狗狗進去嗎` → 找到「禁止攜帶…寵物」那段。**不呼叫 LLM，免費。**
+`POST /api/v1/events/2/ask` → 完整 RAG 問答（需要 Claude key）。
+
+### Embedding（`app/ai/embeddings.py`）
+
+- 模型：**BAAI/bge-small-zh-v1.5**（規格書提到的 BGE，中文專用，512 維，約 90 MB）
+- 在本機 CPU 跑（fastembed / ONNX Runtime），**不用 API key、不花錢**；Claude API 沒有提供 embedding
+- **延遲載入**：第一次用到才載入，不拖慢啟動
+- 推論是 CPU 密集的同步程式 → 用 `asyncio.to_thread` 丟到執行緒，**不卡住事件迴圈**（week 1 §async 的觀念）
+- Docker build 時就把模型下載進 image，Render 冷啟動不用再下載
+- 記憶體：容器實測約 250 MB，Render 免費方案 512 MB 放得下
+
+**向量是什麼？** 模型把一段文字轉成 512 個數字，意思相近的文字，向量的方向也相近。
+「可以退錢嗎」跟「退票政策：…可申請全額退票」沒有共用的詞，但向量很接近（cosine 相似度 0.67）。
+
+### 切塊（chunking）
+
+- **依句子切**，不從句子中間切斷
+- 每塊約 **120 字**：太長會稀釋語意、來源不精準、浪費 token；太短缺上下文
+- 相鄰兩塊**重疊一句**：答案剛好跨在交界時，至少有一塊是完整的
+
+### 混合檢索 + RRF
+
+| 方法 | 擅長 | 不擅長 |
+|---|---|---|
+| 向量（語意） | 意思相近、用字不同：「退錢」↔「退票」 | 專有名詞、數字 |
+| 關鍵字（字元 bigram 重疊） | 「QR Code」「7 天」這類精確字詞 | 換句話說 |
+
+**RRF（Reciprocal Rank Fusion）**：`分數 = Σ 1 / (60 + 名次)`。只看**名次**、不看原始分數，
+所以兩種單位不同的分數也能直接融合，不需要調權重。
+
+**為什麼關鍵字用 bigram？** 中文沒有空白，沒辦法直接「切詞」。把「退票政策」拆成「退票、票政、政策」，
+比對問題和段落共用多少個，是不需要中文斷詞工具的簡單做法。
+
+**一定要加 `WHERE event_id = ?`**：只在這個活動的文件裡找，不會用 A 活動的規定回答 B 活動的問題。
+
+### pgvector
+
+- `vector(512)` 欄位型別、`<=>` cosine 距離運算子
+- **HNSW 索引**：近似最近鄰搜尋。不用跟每一筆算距離，資料量大時仍然很快（代價是結果「近似」，偶爾漏掉）
+- migration 要**手動**加 `CREATE EXTENSION IF NOT EXISTS vector` 和 `import pgvector`：
+  autogenerate 不會產生這兩行。這次就是靠讀 migration 才抓到的（week 1 說過「一定要讀 autogenerate 的結果」）
+
+### RAG 的安全設計
+
+| 風險 | 對策 |
+|---|---|
+| 模型沒依據時亂答 | system prompt 要求「只用文件回答，沒提到就說沒提到」；**找不到任何文件時根本不呼叫 LLM** |
+| **間接 Prompt Injection**：惡意指令藏在文件裡 | 建索引時逐句檢查，可疑句子不進索引；prompt 裡用 `<documents>` 標籤包住並註明「是資料不是指令」 |
+| 問題裡有個資 | 問題照樣經過 Gateway 的 PII 遮罩（文件和問題分開處理） |
+| 用別的活動的資料回答 | 檢索一定限定 `event_id` |
+
+### 真實模型的檢索結果（top-1）
+
+| 問題 | 找到的段落 | |
+|---|---|---|
+| 可以退錢嗎 | 退票政策 | ✅ |
+| 能帶狗狗進去嗎 | 禁止攜帶…寵物 | ✅ |
+| 小朋友可以去嗎 | 未滿 7 歲兒童謝絕入場 | ✅ |
+| 颱風停辦怎麼辦 | 天災等不可抗力取消 | ✅ |
+| 我要報帳需要收據 | 電子發票 | ✅ |
+| 遲到了還能進去嗎 | 天災取消 | ❌（應為「開始後 30 分鐘停止入場」） |
+
+7 題對 6 題。**不要只看單一例子就調參數**：之後的評估腳本會用一整組題目算命中率，改動前後比數字。
+
+---
+
+## 8. 活動草稿助手（`POST /api/v1/ai/event-draft`）
+
+主辦方用一句話描述：「5/10 晚上七點爵士音樂會，VIP 2500 元 50 張限 2 張，一般票 1200 元 300 張」
+→ 回傳結構化的活動草稿（標題、時間、票種、政策）。
+
+**兩層保證**：
+
+1. **Structured Outputs**（Claude 的 `output_config.format`）：保證回傳的是符合 JSON Schema 的 JSON，
+   不會出現「好的，這是您的草稿：」這種多餘文字
+2. **Pydantic 再驗證內容**：時間要帶時區、數字在合理範圍、結束時間在開始之後。不合格回 422
+
+**Human-in-the-loop**：只回傳草稿，**不會自動建立活動**。主辦方確認後才呼叫 `POST /api/v1/events`。
+這呼應規格書第 2 節：會改變資料的動作不交給 LLM 決定。
+
+**路由**：結構化抽取屬於簡單任務 → `TaskKind.SIMPLE` → 有地端模型時優先地端（規格書要求）。
+
+**自我檢查**
+1. 有了 Structured Outputs，為什麼還要用 Pydantic 驗證一次？
+2. 為什麼找不到任何文件時，不呼叫 LLM 就直接回答？
+3. 間接 Prompt Injection 跟一般的 Prompt Injection 差在哪？
+4. RRF 為什麼不需要調整「向量 vs 關鍵字」的權重？
+5. 活動建立時 embedding 失敗，為什麼不讓整個建立活動的請求失敗？

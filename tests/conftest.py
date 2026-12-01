@@ -15,7 +15,7 @@ os.environ["DATABASE_URL"] = TEST_DATABASE_URL
 os.environ["APP_ENV"] = "test"
 os.environ["RUN_SCHEDULER"] = "false"
 
-from collections.abc import AsyncIterator, Awaitable, Callable  # noqa: E402
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator  # noqa: E402
 from dataclasses import dataclass  # noqa: E402
 from datetime import UTC, datetime, timedelta  # noqa: E402
 from decimal import Decimal  # noqa: E402
@@ -27,11 +27,14 @@ from httpx import ASGITransport, AsyncClient  # noqa: E402
 from sqlalchemy import text  # noqa: E402
 from sqlalchemy.engine import make_url  # noqa: E402
 
+from app.ai.embeddings import get_embedder  # noqa: E402
+from app.ai.gateway import LLMGateway, get_gateway  # noqa: E402
 from app.core.security import create_access_token  # noqa: E402
 from app.db.base import Base  # noqa: E402
 from app.db.models import Event, EventStatus, TicketType, User, UserRole  # noqa: E402
 from app.db.session import SessionLocal, engine  # noqa: E402
 from app.main import app  # noqa: E402
+from tests.fakes import FakeEmbedder  # noqa: E402
 
 
 async def _ensure_database_exists() -> None:
@@ -51,6 +54,7 @@ async def _ensure_database_exists() -> None:
 async def _database() -> AsyncIterator[None]:
     await _ensure_database_exists()
     async with engine.begin() as conn:
+        await conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))  # RAG 的向量欄位
         await conn.run_sync(Base.metadata.drop_all)
         await conn.run_sync(Base.metadata.create_all)
     yield
@@ -63,6 +67,30 @@ async def _clean_tables() -> AsyncIterator[None]:
     tables = ", ".join(t.name for t in Base.metadata.sorted_tables)
     async with engine.begin() as conn:
         await conn.execute(text(f"TRUNCATE {tables} RESTART IDENTITY CASCADE"))
+
+
+@pytest.fixture(autouse=True)
+def fake_embedder() -> Iterator[FakeEmbedder]:
+    """所有測試預設用假 embedder：不下載 90 MB 的模型，CI 也跑得快。"""
+    embedder = FakeEmbedder()
+    app.dependency_overrides[get_embedder] = lambda: embedder
+    yield embedder
+    app.dependency_overrides.pop(get_embedder, None)
+
+
+@pytest.fixture
+def use_gateway() -> Iterator[Callable[..., LLMGateway]]:
+    """換上指定的（假）provider：use_gateway(cloud=FakeProvider(...), local=...)"""
+
+    def _install(*, cloud=None, local=None, budget=1.0, per_minute=100) -> LLMGateway:
+        gw = LLMGateway(
+            cloud=cloud, local=local, daily_budget_usd=budget, user_requests_per_minute=per_minute
+        )
+        app.dependency_overrides[get_gateway] = lambda: gw
+        return gw
+
+    yield _install
+    app.dependency_overrides.pop(get_gateway, None)
 
 
 @pytest.fixture
