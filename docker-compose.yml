@@ -25,5 +25,27 @@ services:
       timeout: 3s
       retries: 10
 
+  # API 服務。放在 profile "app" 裡：
+  #   docker compose up -d                    → 只起 DB + Redis（平常開發，API 用 uvicorn --reload 跑在本機）
+  #   docker compose --profile app up -d --build → 整套服務都在容器裡跑（驗證 image、壓測）
+  api:
+    profiles: ["app"]
+    build: .
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      # 容器之間用「服務名稱」互連：host 是 postgres、port 是容器內的 5432（不是對外的 5434）
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-flashtix}:${POSTGRES_PASSWORD:-flashtix}@postgres:5432/${POSTGRES_DB:-flashtix}
+      REDIS_URL: redis://redis:6379/0
+      JWT_SECRET: ${JWT_SECRET:-dev-only-change-me-please-32bytes!}
+      PAYMENT_WEBHOOK_SECRET: ${PAYMENT_WEBHOOK_SECRET:-dev-webhook-secret}
+    # 先跑 migration 再啟動 API（單一實例時最簡單；多實例時應改成獨立的 migration job）
+    command: ["sh", "-c", "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000"]
+    ports:
+      - "${API_PORT:-8000}:8000"
+
 volumes:
   pgdata:
