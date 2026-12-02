@@ -26,7 +26,8 @@ if config.config_file_name is not None:
 target_metadata = Base.metadata
 
 # 連線字串從 app 設定讀取（.env / 環境變數），不寫死在 alembic.ini
-config.set_main_option("sqlalchemy.url", str(get_settings().database_url))
+# ConfigParser 會把 % 當成插值符號，密碼經 URL 編碼後可能含 %，所以要跳脫成 %%
+config.set_main_option("sqlalchemy.url", str(get_settings().database_url).replace("%", "%%"))
 
 # other values from the config, defined by the needs of env.py,
 # can be acquired:

@@ -1,9 +1,12 @@
 """建立本機開發用的測試資料。可重複執行：已存在的資料會略過。
 
 用法：uv run python -m scripts.seed
+部署到公開網路時務必換掉預設密碼（見 docs/DEPLOY_render_neon_zh-TW.md）：
+  SEED_PASSWORD='<自訂密碼>' DATABASE_URL='<Neon 連線字串>' uv run python -m scripts.seed
 """
 
 import asyncio
+import os
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
@@ -13,7 +16,8 @@ from app.core.security import hash_password
 from app.db.models import Event, EventStatus, TicketType, User, UserRole
 from app.db.session import SessionLocal, engine
 
-DEV_PASSWORD = "password123"  # 只用於本機開發
+# 本機開發用預設密碼；部署到公開網路時用 SEED_PASSWORD 換掉，否則任何人都能登入 admin
+DEV_PASSWORD = os.environ.get("SEED_PASSWORD", "password123")
 SEED_USERS = [
     ("user@flashtix.dev", UserRole.USER),
     ("organizer@flashtix.dev", UserRole.ORGANIZER),
@@ -83,7 +87,8 @@ async def seed() -> None:
 
         await db.commit()
     await engine.dispose()
-    print(f"done. all seed users use password: {DEV_PASSWORD}")
+    shown = DEV_PASSWORD if "SEED_PASSWORD" not in os.environ else "(the SEED_PASSWORD you set)"
+    print(f"done. all seed users use password: {shown}")
 
 
 if __name__ == "__main__":

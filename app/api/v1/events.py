@@ -7,7 +7,12 @@ from sqlalchemy import select
 from app.ai.embeddings import Embedder, get_embedder
 from app.ai.rag import index_event_policy
 from app.api.deps import DB, OrganizerOrAdmin
-from app.core.errors import ConflictError, ForbiddenError, NotFoundError
+from app.core.errors import (
+    ConflictError,
+    ForbiddenError,
+    NotFoundError,
+    ServiceUnavailableError,
+)
 from app.db.models import Event, EventStatus, TicketType, User, UserRole
 from app.schemas import (
     EventCreate,
@@ -31,6 +36,9 @@ async def _reindex_policy(
     try:
         await index_event_policy(db, event_id=event_id, policy_text=policy_text, embedder=embedder)
         await db.commit()
+    except ServiceUnavailableError:  # RAG 被關閉（EMBEDDINGS_ENABLED=false）：預期中，不算錯誤
+        await db.rollback()
+        logger.info("embeddings disabled; skipped policy index for event %s", event_id)
     except Exception:
         await db.rollback()
         logger.exception("failed to index policy for event %s", event_id)
