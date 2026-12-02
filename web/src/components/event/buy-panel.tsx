@@ -4,15 +4,14 @@ import { useState } from "react";
 import { Countdown } from "@/components/countdown";
 import { GuestButton } from "@/components/guest";
 import { PayButton } from "@/components/pay-button";
-import { Badge, Button, Card, Notice, Spinner } from "@/components/ui";
+import { Button, Card, Notice, Spinner } from "@/components/ui";
 import { apiRaw, ApiError, friendlyMessage, type EventItem, type Order, type TicketType } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
-import { useEngineerMode } from "@/lib/engineer-mode";
 import { useUI } from "@/lib/ui";
 import { OrderTickets } from "./order-tickets";
 import { formatPrice, newIdempotencyKey } from "@/lib/format";
 import { StockBar, TicketTypeName } from "./ticket-types";
-import { BuyTip, PayTip, TicketTip } from "./tips";
+import { BuyTip, CountdownTip, PayTip, TicketTip } from "./tips";
 
 type Attempt = {
   n: number;
@@ -23,7 +22,7 @@ type Attempt = {
   ms?: number;
 };
 
-/** 工程師模式的請求紀錄用：保留技術細節 */
+/** 連點示範的請求紀錄用：保留技術細節 */
 function explain(e: ApiError): string {
   if (e.message.includes("max_per_user")) return "超過每人限購數量（已付款與待付款的訂單都會算進去）";
   if (e.message.includes("sold out")) return "已售完，被別人搶先一步了";
@@ -51,12 +50,13 @@ export function BuyPanel({
   onChanged: () => void;
 }) {
   const { user } = useAuth();
-  const engineer = useEngineerMode();
   const { openAuth, openDrawer } = useUI();
   const [qty, setQty] = useState<Record<number, number>>({});
   // 一次「購買嘗試」對應一個 key：按下購買時產生，重試沿用；改了選購內容才換新的
   const [key, setKey] = useState<string | null>(null);
   const [attempts, setAttempts] = useState<Attempt[]>([]);
+  // 用過「模擬連續點擊」才顯示請求紀錄；一般購買不顯示
+  const [burst, setBurst] = useState(false);
   const [busy, setBusy] = useState(false);
   const [order, setOrder] = useState<Order | null>(null);
   const [paid, setPaid] = useState(false);
@@ -75,6 +75,7 @@ export function BuyPanel({
     // 內容變了 = 新的購買意圖 → 下次按購買時產生新 key
     setKey(null);
     setAttempts([]);
+    setBurst(false);
     setError(null);
     setOrder(null);
     setPaid(false);
@@ -83,10 +84,13 @@ export function BuyPanel({
   async function buy(times: number) {
     const k = key ?? newIdempotencyKey();
     setKey(k);
+    if (times > 1) setBurst(true);
     setBusy(true);
     setError(null);
-    const base = attempts.length;
-    setAttempts((a) => [...a, ...Array.from({ length: times }, (_, i) => ({ n: base + i + 1, status: "…" as const, replayed: false }))]);
+    // 連點示範每次重新編號，紀錄只顯示這一輪的請求
+    const base = times > 1 ? 0 : attempts.length;
+    const fresh = Array.from({ length: times }, (_, i) => ({ n: base + i + 1, status: "…" as const, replayed: false }));
+    setAttempts((a) => (times > 1 ? fresh : [...a, ...fresh]));
 
     const one = async (i: number) => {
       const started = performance.now();
@@ -117,6 +121,7 @@ export function BuyPanel({
     setQty({});
     setKey(null);
     setAttempts([]);
+    setBurst(false);
     setOrder(null);
     setPaid(false);
     setError(null);
@@ -126,7 +131,7 @@ export function BuyPanel({
     <Card className="space-y-5">
       <div className="flex items-center gap-2">
         <h2 className="text-lg font-semibold">選擇票種</h2>
-        <BuyTip />
+        <BuyTip idemKey={key} />
       </div>
       <ul className="divide-y divide-line">
         {ticketTypes.map((tt) => {
@@ -152,19 +157,6 @@ export function BuyPanel({
         })}
       </ul>
 
-      {engineer && (
-        <div className="space-y-2 rounded-xl border border-dashed border-line bg-surface-2/60 p-4">
-          <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
-            <span className="font-medium text-ink">Idempotency-Key</span>
-            <Badge tone="accent">每次購買嘗試一組</Badge>
-          </div>
-          <code className="block break-all font-mono text-sm">{key ?? "（按下購買時才產生）"}</code>
-          <p className="text-xs text-muted">
-            重試或連點都帶同一組 key，後端只會建立一張訂單。改了票種或數量才會換一組新的。
-          </p>
-        </div>
-      )}
-
       {!user ? (
         <div className="space-y-3">
           <GuestButton />
@@ -173,37 +165,50 @@ export function BuyPanel({
           </Button>
         </div>
       ) : order ? null : (
-        <div className="flex flex-wrap items-center gap-3">
-          <Button onClick={() => buy(1)} disabled={busy || items.length === 0} className="flex-1 py-3 text-base">
+        <div className="space-y-3">
+          <Button onClick={() => buy(1)} disabled={busy || items.length === 0} className="w-full py-3 text-base">
             {busy && <Spinner />}
             購買 {items.length > 0 && `· ${formatPrice(total)}`}
           </Button>
-          {engineer && (
-            <Button variant="secondary" onClick={() => buy(3)} disabled={busy || items.length === 0} title="同時送出 3 個相同 key 的請求">
-              ⚡ 模擬連點 ×3
+          <div className="flex flex-col gap-2 rounded-xl border border-dashed border-line p-3 sm:flex-row sm:items-center sm:gap-3">
+            <Button
+              variant="secondary"
+              onClick={() => buy(3)}
+              disabled={busy || items.length === 0}
+              className="shrink-0 whitespace-nowrap"
+            >
+              ⚡ 模擬連續點擊 3 次
             </Button>
-          )}
+            <p className="text-xs text-muted">
+              網路卡住時常會不小心連按好幾下。這個按鈕會同時送出 3 次一模一樣的購買，看看系統會不會重複下單、重複扣票。
+            </p>
+          </div>
         </div>
       )}
 
-      {engineer && attempts.length > 0 && (
-        <div className="space-y-2">
-          <h3 className="text-sm font-medium">送出的請求</h3>
-          <ol className="space-y-1 font-mono text-xs">
+      {burst && attempts.length > 0 && (
+        <div className="space-y-2" aria-live="polite">
+          <h3 className="text-sm font-medium">剛剛送出的 {attempts.length} 次購買</h3>
+          <ol className="space-y-1 text-xs">
             {attempts.map((a) => (
-              <li key={a.n} className="flex flex-wrap items-center gap-2 rounded-md bg-surface-2 px-3 py-2">
-                <span className="text-muted">#{a.n}</span>
-                <span>POST /orders</span>
-                <span className={a.status === 201 ? "text-ok" : a.status === 200 ? "text-info" : a.status === "…" ? "text-muted" : "text-bad"}>
-                  {a.status === "…" ? "…" : a.status}
+              <li key={a.n} className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md bg-surface-2 px-3 py-2">
+                <span className="font-mono text-muted">#{a.n}</span>
+                {a.status === "…" && <span className="text-muted">送出中⋯</span>}
+                {a.status === 201 && <span className="text-ok">✓ 建立訂單 #{a.orderId}，扣除庫存</span>}
+                {a.replayed && <span className="text-info">↺ 回傳同一張訂單 #{a.orderId}，沒有再扣庫存</span>}
+                {a.error && <span className="text-bad">✕ {a.error}</span>}
+                <span className="ml-auto font-mono text-muted">
+                  {a.status !== "…" && `POST /orders → ${a.status}`}
+                  {a.ms !== undefined && ` · ${Math.round(a.ms)} ms`}
                 </span>
-                {a.status === 201 && <span className="text-ok">建立新訂單 #{a.orderId}</span>}
-                {a.replayed && <span className="text-info">重放 → 同一張訂單 #{a.orderId}（沒有再扣庫存）</span>}
-                {a.error && <span className="text-bad">{a.error}</span>}
-                {a.ms !== undefined && <span className="ml-auto text-muted">{Math.round(a.ms)} ms</span>}
               </li>
             ))}
           </ol>
+          {attempts.some((a) => a.status === 201) && attempts.every((a) => a.status !== "…") && (
+            <p className="text-xs text-muted">
+              {attempts.length} 次購買只成立 1 張訂單：每次購買都帶同一組識別碼，系統認出是重複送出，就把原本的訂單還給你。
+            </p>
+          )}
         </div>
       )}
 
@@ -235,16 +240,21 @@ export function BuyPanel({
                   <span className="font-medium">訂單 #{order.id} 已為你保留 {formatPrice(order.total_amount)}</span>
                   ，請在 <Countdown to={order.expires_at} /> 內付款，逾時票券會釋出給其他人。
                 </p>
-                <PayTip />
+                <CountdownTip />
               </div>
               <div className="flex flex-wrap items-start gap-3">
-                <PayButton
-                  orderId={order.id}
-                  onPaid={(o) => {
-                    setOrder(o);
-                    setPaid(true);
-                  }}
-                />
+                <div className="flex items-start gap-2">
+                  <PayButton
+                    orderId={order.id}
+                    onPaid={(o) => {
+                      setOrder(o);
+                      setPaid(true);
+                    }}
+                  />
+                  <span className="pt-2.5">
+                    <PayTip />
+                  </span>
+                </div>
                 <button type="button" onClick={() => openDrawer("orders")} className="py-2 text-sm text-muted hover:text-ink">
                   稍後再付（我的訂單）→
                 </button>

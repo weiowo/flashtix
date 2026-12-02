@@ -74,3 +74,33 @@ export function AiGuardrails() {
     </Card>
   );
 }
+
+/** README「量測數據」的本機壓測結果（只放實際量到的數字） */
+export function LoadTestResults() {
+  return (
+    <Card className="space-y-3 text-sm">
+      <h2 className="text-lg font-semibold">📊 實測：500 人同時搶 100 張票</h2>
+      <p className="text-xs text-muted">本機量測（MacBook，API 單一程序、Postgres 在 Docker、壓測程式在同一台機器），不是線上環境的數字。</p>
+      <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        {[
+          ["100", "人成功買到"],
+          ["400", "人立刻收到「已售完」"],
+          ["0", "張超賣"],
+          ["0", "個伺服器錯誤"],
+        ].map(([n, label]) => (
+          <div key={label} className="rounded-lg bg-surface-2 px-3 py-2">
+            <dt className="sr-only">{label}</dt>
+            <dd className="font-mono text-2xl font-bold tabular-nums text-ink">{n}</dd>
+            <dd className="text-xs text-muted">{label}</dd>
+          </div>
+        ))}
+      </dl>
+      <ul className="list-disc space-y-1 pl-5 text-muted">
+        <li>吞吐量約 400 req/s，延遲 p50 約 0.8 秒、p95 約 1.2 秒。</li>
+        <li>300 人各連點兩次（同一組 Idempotency-Key）搶 50 張：50 張訂單成立、50 次重放拿回同一張訂單、其餘收到已售完；約 490 req/s。</li>
+        <li>「賣完就直接拒絕」的 fast-fail 檢查讓吞吐量提升約 19%（A/B 測試，各跑 3 次）。</li>
+        <li>每次壓測後回資料庫驗證：成功訂單數 = 票數、剩餘庫存 = 0、0 個 5xx。</li>
+      </ul>
+    </Card>
+  );
+}
