@@ -1,8 +1,10 @@
 import type { Metadata } from "next";
+import { AccountOverlays } from "@/components/account/overlays";
 import { Geist_Mono } from "next/font/google";
 import { GuestCard } from "@/components/guest";
 import { Nav } from "@/components/nav";
 import { Providers } from "@/components/providers";
+import { SiteFooter } from "@/components/site-footer";
 import { WakeBanner } from "@/components/wake-banner";
 import { Suspense } from "react";
 import "./globals.css";
@@ -10,8 +12,8 @@ import "./globals.css";
 const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  title: "FlashTix 搶票 Demo",
-  description: "高併發搶票系統的互動 Demo：防超賣、冪等下單、逾時釋放、模擬付款與電子票券。",
+  title: "FlashTix 線上購票",
+  description: "演唱會、活動線上購票：即時餘票、下單保留 10 分鐘、手機出示 QR Code 入場。本站為作品展示，付款為模擬。",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
@@ -25,9 +27,8 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           <WakeBanner />
           <GuestCard />
           <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-8 sm:px-6">{children}</main>
-          <footer className="border-t border-line py-6 text-center text-xs text-muted">
-            FlashTix 是作品集用的 Demo：付款是模擬的，不會真的扣款。
-          </footer>
+          <SiteFooter />
+          <AccountOverlays />
         </Providers>
       </body>
     </html>
