@@ -396,3 +396,70 @@ Anthropic 有代管 Agent 迴圈的服務（Managed Agents）。這裡選擇自�
 2. 如果攻擊者用 Prompt Injection 成功讓模型呼叫 `get_order_detail(別人的訂單)`，會發生什麼事？
 3. 為什麼不把票券代碼交給模型？
 4. `MAX_STEPS` 拿掉會有什麼風險？
+
+---
+
+## 10. MCP Server（`app/mcp/server.py`）
+
+### MCP 是什麼
+
+**Model Context Protocol**：讓 AI 應用連接外部資料與工具的**標準協定**。可以想成「AI 世界的 USB-C」：
+我們寫一次 MCP server，Claude Desktop、Claude Code、支援 MCP 的 IDE 都能直接接上，不用每個產品各寫一套整合。
+
+| 跟前面的 Agent 比 | 客服 Agent（§9） | MCP Server |
+|---|---|---|
+| 誰在用 | 一般使用者，透過我們的 API | **營運人員**，透過自己的 AI 工具（例如 Claude Desktop） |
+| Agent 迴圈在哪 | 我們的後端 | 外部的 AI client |
+| 我們提供什麼 | 整個 AI 功能 | 只提供「資料與工具」，AI 由 client 負責 |
+
+### 提供的內容（全部唯讀）
+
+| 類型 | 名稱 | 內容 |
+|---|---|---|
+| Resource（資料） | `flashtix://metrics/events` | 各活動容量、出票數、售出率、營收、核銷數 |
+| Resource | `flashtix://orders/anomalies` | 近 24 小時：待人工退款、逾時訂單、被忽略的付款事件、**高頻下單帳號（疑似黃牛）** |
+| Tool（動作） | `search_event_faq(event_id, question)` | 用 RAG 搜尋活動政策 |
+| Tool | `draft_daily_ops_report(day)` | 營運日報 Markdown 草稿 |
+
+**Resource vs Tool**：Resource 像「可以讀的檔案」，由 client 決定什麼時候讀；Tool 像「函式」，由 AI 決定什麼時候呼叫、帶什麼參數。
+
+### 設計重點
+
+- **數字由 SQL 算，不讓 AI 算**：`app/services/analytics.py` 用確定性的 SQL 彙總；日報草稿也是程式排版，AI client 只負責潤飾文字
+- **不給個資**：異常報告只有 `user_id`，沒有 email（測試會檢查輸出裡沒有 `@`）
+- **全部唯讀**：工具標註 `readOnlyHint`，也真的沒有任何會修改資料的工具
+- **預期中的錯誤用 `ToolError`**：client 會收到 `isError: true` 的結果，而不是伺服器崩潰
+- **stdio 模式不能 `print`**：stdout 是協定的通道，印任何東西都會讓 client 解析失敗；log 一律寫 stderr
+- **安全範圍**：MCP 直接讀資料庫，是給內部人員在自己電腦上用的。SSE 模式只綁 127.0.0.1；要對外開放必須先加驗證
+
+### 接到 Claude Desktop
+
+在 Claude Desktop 的設定檔（`claude_desktop_config.json`）加上：
+
+```json
+{
+  "mcpServers": {
+    "flashtix": {
+      "command": "uv",
+      "args": ["run", "--directory", "/Users/你的帳號/orca/projects/flashtix", "python", "-m", "app.mcp.server"]
+    }
+  }
+}
+```
+
+重開 Claude Desktop 後，就可以直接問：「幫我看今天的營運日報，有沒有需要處理的異常？」
+
+### 實測（stdio，真的 MCP client + 真的 BGE 模型）
+
+```
+server: flashtix
+tools: ['search_event_faq', 'draft_daily_ops_report']
+metrics: {'title': 'FlashTix Demo Concert', 'capacity': 110, 'tickets_issued': 2, 'revenue': '7600.00'}
+search_event_faq("可以帶寵物嗎") → 「…場館規定：禁止攜帶外食、寵物…」
+search_event_faq(event_id=999)   → isError: True「event 999 not found」
+```
+
+**自我檢查**
+1. Resource 跟 Tool 差在哪？為什麼「營運指標」做成 Resource？
+2. 為什麼日報的數字不交給 AI 計算？
+3. stdio 模式下在程式裡 `print("debug")` 會發生什麼事？
