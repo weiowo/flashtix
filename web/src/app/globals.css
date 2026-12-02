@@ -1,0 +1,75 @@
+@import "tailwindcss";
+
+:root {
+  --bg: #f6f5f2;
+  --surface: #ffffff;
+  --surface-2: #f0eee9;
+  --ink: #1c1b19;
+  --muted: #6b675f;
+  --line: #e3e0d8;
+  --accent: #e8590c;
+  --accent-soft: #fff1e6;
+  --accent-ink: #ffffff;
+  --ok: #2b8a3e;
+  --ok-soft: #e6f4ea;
+  --warn: #b35c00;
+  --warn-soft: #fff4e0;
+  --bad: #c92a2a;
+  --bad-soft: #fdecec;
+  --info: #1864ab;
+  --info-soft: #e7f1fb;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #121211;
+    --surface: #1b1b19;
+    --surface-2: #242421;
+    --ink: #eeece7;
+    --muted: #a09b91;
+    --line: #2f2e2a;
+    --accent: #ff7a2e;
+    --accent-soft: #3a2114;
+    --accent-ink: #1a0d05;
+    --ok: #69db7c;
+    --ok-soft: #17301d;
+    --warn: #ffc078;
+    --warn-soft: #362812;
+    --bad: #ff8787;
+    --bad-soft: #3a1a1a;
+    --info: #74c0fc;
+    --info-soft: #14283a;
+  }
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-accent: var(--accent);
+  --color-accent-soft: var(--accent-soft);
+  --color-accent-ink: var(--accent-ink);
+  --color-ok: var(--ok);
+  --color-ok-soft: var(--ok-soft);
+  --color-warn: var(--warn);
+  --color-warn-soft: var(--warn-soft);
+  --color-bad: var(--bad);
+  --color-bad-soft: var(--bad-soft);
+  --color-info: var(--info);
+  --color-info-soft: var(--info-soft);
+  --font-sans: "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, "SFMono-Regular", Menlo, monospace;
+}
+
+body {
+  background: var(--bg);
+  color: var(--ink);
+}
+
+::selection {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
