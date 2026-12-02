@@ -1,0 +1,35 @@
+# Render Blueprint：在 Render Dashboard 選 New → Blueprint，指向這個 repo 就會照這份設定建立服務。
+# 規格：https://render.com/docs/blueprint-spec
+# 機密值一律不寫在這裡：sync: false 的變數會在建立 Blueprint 時讓你在 Dashboard 填入。
+# 部署步驟：docs/DEPLOY_render_neon_zh-TW.md
+services:
+  - type: web
+    name: flashtix-api
+    runtime: docker
+    plan: free
+    region: singapore  # 建立後不能改；選離台灣近、且與 Neon（AWS ap-southeast-1）同區，延遲最低
+    dockerfilePath: ./Dockerfile
+    # 不設定 dockerCommand：沿用 Dockerfile 的 CMD（scripts/start.sh：先 migration 再啟動，聽 $PORT）
+    healthCheckPath: /health
+    autoDeployTrigger: checksPass  # main 有新 commit 且 GitHub Actions CI 通過才部署
+    envVars:
+      - key: APP_ENV
+        value: production
+      # Neon 的「直連」（不含 -pooler）連線字串，原樣貼上即可；程式會自動轉成 asyncpg 格式
+      - key: DATABASE_URL
+        sync: false
+      # 由 Render 產生隨機值；正式環境沒設定時程式會拒絕啟動
+      - key: JWT_SECRET
+        generateValue: true
+      - key: PAYMENT_WEBHOOK_SECRET
+        generateValue: true
+      # 選填：不填時 AI 端點回 503，售票核心照常運作
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: LLM_CLOUD_MODEL
+        value: claude-haiku-5-5
+      - key: LLM_DAILY_BUDGET_USD
+        value: "1.0"
+      # 記憶體吃緊時改成 "false"：不載入 embedding 模型，RAG 端點回 503（實測開著約 270 MB / 512 MB）
+      - key: EMBEDDINGS_ENABLED
+        value: "true"
