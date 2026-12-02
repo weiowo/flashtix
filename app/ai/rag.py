@@ -31,12 +31,13 @@ def split_sentences(text: str) -> list[str]:
     return [s.strip() for s in _SENTENCE_END.split(text) if s.strip()]
 
 
-def chunk_text(text: str, *, max_chars: int = 120, overlap_sentences: int = 1) -> list[str]:
+def chunk_text(text: str, *, max_chars: int = 80, overlap_sentences: int = 1) -> list[str]:
     """依句子切塊：每塊不超過 max_chars，相鄰兩塊重疊 1 句。
 
     - 依「句子」而非固定字數切：不會把一句話從中間切斷，語意比較完整
     - 重疊（overlap）：答案剛好跨在兩塊交界時，至少有一塊包含完整上下文
-    - 120 字左右：太長會稀釋向量的語意、浪費 token，來源也不精準；太短則缺上下文
+    - 80 字左右：太長會稀釋語意、浪費 token；太短則缺上下文。
+      用 scripts/eval_ai.py 比較 40/80/120：80 的 MRR 最高（0.95）
     """
     sentences = split_sentences(text)
     chunks: list[str] = []
@@ -55,7 +56,12 @@ def chunk_text(text: str, *, max_chars: int = 120, overlap_sentences: int = 1) -
 
 
 async def index_event_policy(
-    db: AsyncSession, *, event_id: int, policy_text: str | None, embedder: Embedder
+    db: AsyncSession,
+    *,
+    event_id: int,
+    policy_text: str | None,
+    embedder: Embedder,
+    max_chars: int = 80,
 ) -> int:
     """重建某個活動的向量索引。回傳寫入幾個 chunk。（呼叫端負責 commit）"""
     await db.execute(delete(DocumentChunk).where(DocumentChunk.event_id == event_id))
@@ -71,7 +77,7 @@ async def index_event_policy(
             logger.warning("skip suspicious policy sentence for event %s", event_id)
             continue
         safe_sentences.append(sentence)
-    chunks = chunk_text("".join(safe_sentences))
+    chunks = chunk_text("".join(safe_sentences), max_chars=max_chars)
     if not chunks:
         return 0
 
