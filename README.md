@@ -310,14 +310,14 @@ docs/                學習筆記
 - AI：Gateway（護欄、路由、降級、用量保護、LLMOps）、RAG、活動草稿助手、客服 Agent、MCP Server
 - 評估與量測：112 個測試、AI 評估腳本、搶購壓測、VRAM／成本估算
 - 工程：多階段 Dockerfile（非 root 執行、內含 embedding 模型）、GitHub Actions CI（lint、migration 雙向測試、pytest、Docker build）
-- 部署：可用免費方案部署到 **Render（API，Docker）＋ Neon（PostgreSQL + pgvector）**——`render.yaml` Blueprint、啟動時自動 migration、Neon 連線字串自動轉換；在 512 MB 記憶體上限下實測約 117 MiB（閒置）／266 MiB（載入 embedding 模型後）。步驟見 [`docs/DEPLOY_render_neon_zh-TW.md`](docs/DEPLOY_render_neon_zh-TW.md)
+- 部署：**Render（API，Docker）＋ Neon（PostgreSQL + pgvector）**——`render.yaml` Blueprint、啟動時自動 migration、Neon 連線字串自動轉換；在 512 MB 記憶體上限下實測約 117 MiB（閒置）／266 MiB（載入 embedding 模型後）。步驟見 [`docs/DEPLOY_render_neon_zh-TW.md`](docs/DEPLOY_render_neon_zh-TW.md)
 
 **尚未驗證**
 - 自動化測試中的 LLM 皆為假物件；與真實 Claude API 的串接（分類、RAG 問答、Agent 工具呼叫、Structured Outputs）尚待以實際 API Key 驗證
 - 地端 vLLM 未實際部署（無 GPU），降級行為以「連線至不存在的端點」測試
 
 **刻意未做（時間取捨）**
-- AWS / Cloudflare 部署、WAF 與限流（規格書第 2 週；改以 Render + Neon 免費方案部署）
+- AWS / Cloudflare 部署、WAF 與限流（規格書第 2 週；改以 Render + Neon 部署）
 - 資料湖倉 ETL 與 LightGBM 預測（規格書第 4 週）
 - Redis 尚未實際使用（限流目前以資料庫計數實作）
 - 結構化 JSON log（目前只有 Request ID）
