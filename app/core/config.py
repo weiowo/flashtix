@@ -64,6 +64,15 @@ class Settings(BaseSettings):
     llm_cloud_timeout_seconds: float = 30.0
     llm_daily_budget_usd: float = 1.0  # 全站每日花費上限，超過就停用 AI 功能
     llm_user_requests_per_minute: int = 5  # 每個使用者每分鐘最多呼叫幾次 AI
+    llm_user_requests_per_day: int = 20  # 每個使用者每天最多呼叫幾次 AI（Agent 每一輪各算一次）
+
+    # --- 前端 / Demo ---
+    # 允許跨來源呼叫 API 的前端網址，逗號分隔，例如 "https://flashtix.vercel.app,http://localhost:3000"
+    # 不設定 = 不開放任何跨來源請求（瀏覽器會擋），不會用 "*"
+    cors_origins: str = ""
+    # 開啟後，登入的使用者可以把「自己的 PENDING 訂單」模擬付款（走跟金流 webhook 同一條路徑）
+    # 只給 Demo 網站用；預設關閉，正式金流環境絕對不要開
+    demo_payments_enabled: bool = False
 
     # --- RAG ---
     embedding_model: str = "BAAI/bge-small-zh-v1.5"  # 中文 BGE，512 維，約 90 MB
@@ -71,6 +80,10 @@ class Settings(BaseSettings):
     # 記憶體不夠時（例如 512 MB 的免費主機）可設 false：不載入模型，RAG 相關端點回 503，
     # 售票核心照常運作。實測模型載入後整個容器約 270 MB，免費方案預設開著即可。
     embeddings_enabled: bool = True
+
+    @property
+    def cors_origin_list(self) -> list[str]:
+        return [o.strip().rstrip("/") for o in self.cors_origins.split(",") if o.strip()]
 
     @field_validator("database_url", mode="before")
     @classmethod
@@ -85,6 +98,9 @@ class Settings(BaseSettings):
                 raise ValueError("JWT_SECRET must be set in production")
             if self.payment_webhook_secret.get_secret_value() == _DEV_WEBHOOK_SECRET:
                 raise ValueError("PAYMENT_WEBHOOK_SECRET must be set in production")
+        if "*" in self.cors_origin_list:
+            # 我們用 Authorization header 帶 token；萬用字元會讓任何網站都能拿使用者的 token 打 API
+            raise ValueError("CORS_ORIGINS must list explicit origins, not '*'")
         return self
 
 
