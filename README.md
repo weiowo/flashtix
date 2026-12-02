@@ -14,7 +14,7 @@ SQL 交易；AI 只負責理解與產生文字，而且它的每一個輸入與�
 | 語言與框架 | Python 3.13、FastAPI、Pydantic v2、SQLAlchemy 2.0（async）、Alembic |
 | 資料 | PostgreSQL 16 + pgvector、Redis 7 |
 | AI | Claude API（Haiku 5.5）、vLLM / Ollama（OpenAI 相容）、BGE 中文 embedding（fastembed）、MCP Python SDK |
-| 品質 | pytest（106 個測試，皆使用真實 Postgres）、Ruff、GitHub Actions CI |
+| 品質 | pytest（112 個測試，皆使用真實 Postgres）、Ruff、GitHub Actions CI |
 | 部署 | Docker（多階段建置）、Docker Compose |
 
 ---
@@ -226,7 +226,7 @@ uv run uvicorn app.main:app --reload
 打開 http://127.0.0.1:8000/docs 。Seed 帳號：`user@` / `organizer@` / `staff@` / `admin@flashtix.dev`。
 
 ```bash
-uv run pytest                                      # 106 個測試（會自動建立 flashtix_test 資料庫）
+uv run pytest                                      # 112 個測試（會自動建立 flashtix_test 資料庫）
 uv run python -m scripts.eval_ai                   # AI 評估
 uv run python -m scripts.load_test                 # 搶購壓測（需先啟動 API）
 uv run python -m scripts.estimate_vram             # VRAM 與雲地成本估算
@@ -304,15 +304,16 @@ docs/                學習筆記
 **已完成並以測試驗證**
 - 交易核心：認證與 RBAC、活動與票種管理、防超賣下單、冪等、金流 Webhook、逾時釋放、核銷、稽核
 - AI：Gateway（護欄、路由、降級、用量保護、LLMOps）、RAG、活動草稿助手、客服 Agent、MCP Server
-- 評估與量測：106 個測試、AI 評估腳本、搶購壓測、VRAM／成本估算
+- 評估與量測：112 個測試、AI 評估腳本、搶購壓測、VRAM／成本估算
 - 工程：多階段 Dockerfile（非 root 執行、內含 embedding 模型）、GitHub Actions CI（lint、migration 雙向測試、pytest、Docker build）
+- 部署：可用免費方案部署到 **Render（API，Docker）＋ Neon（PostgreSQL + pgvector）**——`render.yaml` Blueprint、啟動時自動 migration、Neon 連線字串自動轉換；在 512 MB 記憶體上限下實測約 117 MiB（閒置）／266 MiB（載入 embedding 模型後）。步驟見 [`docs/DEPLOY_render_neon_zh-TW.md`](docs/DEPLOY_render_neon_zh-TW.md)
 
 **尚未驗證**
 - 自動化測試中的 LLM 皆為假物件；與真實 Claude API 的串接（分類、RAG 問答、Agent 工具呼叫、Structured Outputs）尚待以實際 API Key 驗證
 - 地端 vLLM 未實際部署（無 GPU），降級行為以「連線至不存在的端點」測試
 
 **刻意未做（時間取捨）**
-- AWS / Cloudflare 部署、WAF 與限流（規格書第 2 週）
+- AWS / Cloudflare 部署、WAF 與限流（規格書第 2 週；改以 Render + Neon 免費方案部署）
 - 資料湖倉 ETL 與 LightGBM 預測（規格書第 4 週）
 - Redis 尚未實際使用（限流目前以資料庫計數實作）
 - 結構化 JSON log（目前只有 Request ID）
