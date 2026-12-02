@@ -9,6 +9,7 @@ from functools import lru_cache
 from typing import Protocol
 
 from app.core.config import get_settings
+from app.core.errors import ServiceUnavailableError
 
 EMBEDDING_DIM = 512  # bge-small-zh-v1.5 的向量維度；換模型時要一起改，並重建 document_chunks
 
@@ -51,8 +52,23 @@ class FastEmbedEmbedder:
         return await asyncio.to_thread(run)
 
 
+class DisabledEmbedder:
+    """EMBEDDINGS_ENABLED=false 時使用：完全不載入模型（省下約 150 MB 記憶體），
+    用到 RAG 的端點回 503，其餘 API 不受影響（優雅降級）。"""
+
+    dim = EMBEDDING_DIM
+
+    async def embed_documents(self, texts: list[str]) -> list[list[float]]:
+        raise ServiceUnavailableError("RAG 功能目前未啟用")
+
+    async def embed_query(self, text: str) -> list[float]:
+        raise ServiceUnavailableError("RAG 功能目前未啟用")
+
+
 @lru_cache
 def get_embedder() -> Embedder:
     """FastAPI 依賴；測試時換成不需要下載模型的假 embedder。"""
     settings = get_settings()
+    if not settings.embeddings_enabled:
+        return DisabledEmbedder()
     return FastEmbedEmbedder(settings.embedding_model, settings.embedding_cache_dir)
