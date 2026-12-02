@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { Countdown } from "@/components/countdown";
+import { GuestButton } from "@/components/guest";
 import { PayButton } from "@/components/pay-button";
 import { Badge, Button, ButtonLink, Card, Notice, Spinner } from "@/components/ui";
 import { apiRaw, ApiError, type EventItem, type Order, type TicketType } from "@/lib/api";
@@ -145,9 +146,12 @@ export function BuyPanel({
       </div>
 
       {!user ? (
-        <ButtonLink href={`/login?next=/events/${event.id}`} className="w-full">
-          登入後購買
-        </ButtonLink>
+        <div className="space-y-3">
+          <GuestButton />
+          <ButtonLink href={`/login?next=/events/${event.id}`} variant="secondary" className="w-full">
+            用 Email 登入後購買
+          </ButtonLink>
+        </div>
       ) : order ? null : (
         <div className="flex flex-wrap items-center gap-3">
           <Button onClick={() => buy(1)} disabled={busy || items.length === 0} className="flex-1 py-3 text-base">

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Geist_Mono } from "next/font/google";
+import { GuestCard } from "@/components/guest";
 import { Nav } from "@/components/nav";
 import { Providers } from "@/components/providers";
 import { WakeBanner } from "@/components/wake-banner";
@@ -22,6 +23,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
             <Nav />
           </Suspense>
           <WakeBanner />
+          <GuestCard />
           <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-8 sm:px-6">{children}</main>
           <footer className="border-t border-line py-6 text-center text-xs text-muted">
             FlashTix 是作品集用的 Demo：付款是模擬的，不會真的扣款。

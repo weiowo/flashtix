@@ -8,9 +8,22 @@ import { API_BASE_URL } from "./api";
 
 type Status = "checking" | "waking" | "ready" | "down";
 
-type ServerState = { status: Status; elapsed: number; retry: () => void };
+type ServerState = {
+  status: Status;
+  elapsed: number;
+  retry: () => void;
+  /** 伺服器醒了就 resolve；判定故障（down）就 reject。讓按鈕在喚醒期間也能先按，醒來後自動繼續。 */
+  whenReady: () => Promise<void>;
+};
 
-const ServerContext = createContext<ServerState>({ status: "checking", elapsed: 0, retry: () => {} });
+const ServerContext = createContext<ServerState>({
+  status: "checking",
+  elapsed: 0,
+  retry: () => {},
+  whenReady: () => Promise.resolve(),
+});
+
+type Waiter = { resolve: () => void; reject: (err: Error) => void };
 
 const SLOW_AFTER_MS = 2500; // 超過這個時間還沒回應 → 判定在冷啟動，顯示喚醒畫面
 const GIVE_UP_AFTER_MS = 120_000;
@@ -20,6 +33,27 @@ export function ServerStatusProvider({ children }: { children: React.ReactNode }
   const [elapsed, setElapsed] = useState(0);
   const [attempt, setAttempt] = useState(0);
   const startedAt = useRef(0);
+  const statusRef = useRef<Status>("checking");
+  const waiters = useRef<Waiter[]>([]);
+
+  useEffect(() => {
+    statusRef.current = status;
+    if (status !== "ready" && status !== "down") return;
+    const pending = waiters.current;
+    waiters.current = [];
+    for (const w of pending) {
+      if (status === "ready") w.resolve();
+      else w.reject(new Error("伺服器沒有回應，請稍後再試"));
+    }
+  }, [status]);
+
+  const whenReady = useCallback(
+    () =>
+      statusRef.current === "ready"
+        ? Promise.resolve()
+        : new Promise<void>((resolve, reject) => waiters.current.push({ resolve, reject })),
+    [],
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -59,7 +93,7 @@ export function ServerStatusProvider({ children }: { children: React.ReactNode }
     setAttempt((a) => a + 1);
   }, []);
 
-  return <ServerContext.Provider value={{ status, elapsed, retry }}>{children}</ServerContext.Provider>;
+  return <ServerContext.Provider value={{ status, elapsed, retry, whenReady }}>{children}</ServerContext.Provider>;
 }
 
 export function useServer() {
