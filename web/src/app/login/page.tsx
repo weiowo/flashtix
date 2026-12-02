@@ -2,9 +2,11 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { GuestButton, NewGuestLink } from "@/components/guest";
 import { Button, Card, Input, Notice, Spinner } from "@/components/ui";
 import { ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { useGuest } from "@/lib/guest";
 import { useServer } from "@/lib/server-status";
 
 export default function LoginPage() {
@@ -16,6 +18,20 @@ export default function LoginPage() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const guest = useGuest();
+
+  function goNext() {
+    const next = new URLSearchParams(window.location.search).get("next");
+    router.push(next?.startsWith("/") ? next : "/");
+  }
+
+  function autofillGuest() {
+    if (!guest) return;
+    setMode("login");
+    setEmail(guest.email);
+    setPassword(guest.password);
+    setError(null);
+  }
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -24,8 +40,7 @@ export default function LoginPage() {
     try {
       if (mode === "register") await register(email, password);
       else await login(email, password);
-      const next = new URLSearchParams(window.location.search).get("next");
-      router.push(next?.startsWith("/") ? next : "/");
+      goNext();
     } catch (err) {
       const e = err as ApiError;
       setError(
@@ -39,8 +54,19 @@ export default function LoginPage() {
   return (
     <div className="mx-auto max-w-md space-y-6 pt-6">
       <div className="space-y-1 text-center">
-        <h1 className="text-2xl font-bold">{mode === "register" ? "建立 Demo 帳號" : "登入"}</h1>
-        <p className="text-sm text-muted">隨便一個 Email 就可以，不會寄信給你。</p>
+        <h1 className="text-2xl font-bold">開始試玩</h1>
+        <p className="text-sm text-muted">最快的方式：一鍵建立專屬訪客帳號，馬上就能搶票。</p>
+      </div>
+      <Card className="space-y-3">
+        <GuestButton onDone={goNext} />
+        <div className="text-center">
+          <NewGuestLink onDone={goNext} />
+        </div>
+      </Card>
+      <div className="flex items-center gap-3 text-xs text-muted">
+        <span className="h-px flex-1 bg-line" />
+        或用 Email（隨便填，不會寄信）
+        <span className="h-px flex-1 bg-line" />
       </div>
       <Card>
         <div className="mb-5 grid grid-cols-2 rounded-lg bg-surface-2 p-1 text-sm">
@@ -59,6 +85,13 @@ export default function LoginPage() {
           ))}
         </div>
         <form onSubmit={onSubmit} className="space-y-4">
+          {guest && (
+            <p className="-mb-1 text-right">
+              <button type="button" onClick={autofillGuest} className="text-xs text-accent hover:underline">
+                自動填入訪客帳號
+              </button>
+            </p>
+          )}
           <label className="block space-y-1.5 text-sm">
             <span className="font-medium">Email</span>
             <Input type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" />

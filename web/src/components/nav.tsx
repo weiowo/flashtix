@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useAuth } from "@/lib/auth";
+import { GuestButton } from "./guest";
 
 const links = [
   { href: "/", label: "活動" },
@@ -45,9 +46,12 @@ export function Nav() {
               </button>
             </>
           ) : (
-            <Link href="/login" className="rounded-md bg-ink px-3 py-1.5 font-medium text-bg hover:opacity-90">
-              登入 / 註冊
-            </Link>
+            <>
+              <GuestButton compact />
+              <Link href="/login" className="whitespace-nowrap rounded-md bg-ink px-3 py-1.5 font-medium text-bg hover:opacity-90">
+                登入 / 註冊
+              </Link>
+            </>
           )}
         </div>
       </div>
