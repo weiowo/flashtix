@@ -1,14 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { use, useCallback, useEffect, useState } from "react";
+import { use, useCallback, useEffect, useRef, useState } from "react";
 import { AskBox } from "@/components/event/ask-box";
 import { BuyPanel } from "@/components/event/buy-panel";
 import { PolicySearch } from "@/components/event/policy-search";
-import { AiGuardrails, HowItWorks } from "@/components/how-it-works";
+import { AiGuardrails, HowItWorks, LoadTestResults } from "@/components/how-it-works";
 import { Card, Notice, Spinner } from "@/components/ui";
 import { api, ApiError, friendlyMessage, type EventItem, type TicketType } from "@/lib/api";
-import { useEngineerMode } from "@/lib/engineer-mode";
 import { formatDate } from "@/lib/format";
 import { useServer } from "@/lib/server-status";
 import { StockTip } from "./tips";
@@ -27,7 +26,7 @@ export function EventView({ params }: { params: Promise<{ id: string }> }) {
  */
 export function EventExperience({ eventId }: { eventId: number }) {
   const { status } = useServer();
-  const engineer = useEngineerMode();
+  const details = useRef<HTMLDetailsElement>(null);
   const [event, setEvent] = useState<EventItem | null>(null);
   const [ticketTypes, setTicketTypes] = useState<TicketType[]>([]);
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
@@ -54,6 +53,16 @@ export function EventExperience({ eventId }: { eventId: number }) {
     return () => clearInterval(t);
   }, [status, eventId, loadStock]);
 
+  // 點「怎麼做到的 ↓」之類的 #how-it-works 連結時，順便展開底部的說明
+  useEffect(() => {
+    const onHash = () => {
+      if (location.hash === "#how-it-works" && details.current) details.current.open = true;
+    };
+    onHash();
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, [event]);
+
   if (error) return <Notice tone="bad">{error}</Notice>;
   if (!event)
     return (
@@ -74,7 +83,7 @@ export function EventExperience({ eventId }: { eventId: number }) {
               <span className="absolute inline-flex size-full animate-ping rounded-full bg-ok opacity-60" />
               <span className="relative inline-flex size-2 rounded-full bg-ok" />
             </span>
-            {engineer ? "即時餘票 · 每 5 秒更新" : "餘票即時更新"} · 最後更新 {updatedAt.toLocaleTimeString("zh-TW")}
+            餘票即時更新 · 最後更新 {updatedAt.toLocaleTimeString("zh-TW")}
             <StockTip />
           </div>
         )}
@@ -91,22 +100,6 @@ export function EventExperience({ eventId }: { eventId: number }) {
               <li>付款完成後，電子票會直接顯示在這裡，入場時出示 QR Code 即可。</li>
             </ul>
           </Card>
-          {engineer && (
-            <Card className="space-y-3">
-              <h2 className="font-semibold">試試看</h2>
-              <ul className="list-disc space-y-2 pl-5 text-muted">
-                <li>
-                  按「<span className="text-ink">⚡ 模擬連點 ×3</span>」：三個請求帶同一組 key 同時送出，只會成立一張訂單，其他兩個拿回同一張（200 + 重放）。
-                </li>
-                <li>下單後不付款，10 分鐘後票會自動回到庫存。</li>
-                <li>付款完成後票券直接出現在購票區，「我的票券」也看得到。</li>
-                <li>點各區塊旁的 ⓘ 看技術細節。</li>
-              </ul>
-              <a href="#how-it-works" className="inline-block text-accent hover:underline">
-                背後怎麼做到的 ↓
-              </a>
-            </Card>
-          )}
         </aside>
       </div>
 
@@ -117,24 +110,28 @@ export function EventExperience({ eventId }: { eventId: number }) {
         </div>
       )}
 
-      {engineer && (
-        <details id="how-it-works" className="group rounded-2xl border border-line bg-surface-2/40">
-          <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-5 py-4 font-semibold sm:px-6">
-            背後怎麼做到的？
-            <span className="text-muted transition group-open:rotate-180">⌄</span>
-          </summary>
-          <div className="space-y-4 px-4 pb-5 sm:px-6">
-            <p className="text-sm text-muted">
-              熱門場次開賣的那一秒，成千上萬人同時按下購買。這幾個機制保證：不超賣、不重複扣款、沒付款的票會回來、付款通知重送也不會多發票。
-            </p>
-            <HowItWorks />
-            <AiGuardrails />
-            <Link href="/how-it-works" className="inline-block text-sm text-accent hover:underline">
-              在獨立頁面閱讀 →
-            </Link>
-          </div>
-        </details>
-      )}
+      <section className="space-y-4">
+        <h2 className="text-xl font-semibold">為什麼搶票不會出錯？</h2>
+        <HowItWorks compact />
+      </section>
+
+      <details ref={details} id="how-it-works" className="group scroll-mt-20 rounded-2xl border border-line bg-surface-2/40">
+        <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-5 py-4 font-semibold sm:px-6">
+          背後怎麼做到的？
+          <span className="text-muted transition group-open:rotate-180">⌄</span>
+        </summary>
+        <div className="space-y-4 px-4 pb-5 sm:px-6">
+          <p className="text-sm text-muted">
+            熱門場次開賣的那一秒，成千上萬人同時按下購買。這幾個機制保證：不超賣、不重複扣款、沒付款的票會回來、付款通知重送也不會多發票。
+          </p>
+          <HowItWorks />
+          <LoadTestResults />
+          <AiGuardrails />
+          <Link href="/how-it-works" className="inline-block text-sm text-accent hover:underline">
+            在獨立頁面閱讀 →
+          </Link>
+        </div>
+      </details>
     </div>
   );
 }
