@@ -5,6 +5,7 @@ from contextlib import asynccontextmanager
 from typing import Annotated
 
 from fastapi import Depends, FastAPI
+from fastapi.responses import RedirectResponse
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -35,6 +36,16 @@ app = FastAPI(title="FlashTix", version="0.1.0", lifespan=lifespan)
 app.add_middleware(RequestIDMiddleware)
 register_error_handlers(app)
 app.include_router(api_router)
+
+
+@app.get("/", include_in_schema=False)
+async def root() -> RedirectResponse:
+    """根路徑導向 Swagger UI（/docs），避免部署網址打開是 404。
+
+    RedirectResponse 預設 307：暫時性導向、保留原本的 HTTP method。
+    include_in_schema=False：這只是方便用的入口，不出現在 OpenAPI 文件裡。
+    """
+    return RedirectResponse(url="/docs")
 
 
 @app.get("/health", tags=["system"])
