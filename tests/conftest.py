@@ -82,9 +82,13 @@ def fake_embedder() -> Iterator[FakeEmbedder]:
 def use_gateway() -> Iterator[Callable[..., LLMGateway]]:
     """換上指定的（假）provider：use_gateway(cloud=FakeProvider(...), local=...)"""
 
-    def _install(*, cloud=None, local=None, budget=1.0, per_minute=100) -> LLMGateway:
+    def _install(*, cloud=None, local=None, budget=1.0, per_minute=100, per_day=1000) -> LLMGateway:
         gw = LLMGateway(
-            cloud=cloud, local=local, daily_budget_usd=budget, user_requests_per_minute=per_minute
+            cloud=cloud,
+            local=local,
+            daily_budget_usd=budget,
+            user_requests_per_minute=per_minute,
+            user_requests_per_day=per_day,
         )
         app.dependency_overrides[get_gateway] = lambda: gw
         return gw

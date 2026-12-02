@@ -28,8 +28,21 @@ services:
         sync: false
       - key: LLM_CLOUD_MODEL
         value: claude-haiku-5-5
+      # 成本控制：API 額度只有 US$5 → 全站每天最多花 US$0.2（約 25 天才會用完），
+      # 每人每分鐘 2 次、每天 10 次；所有檢查都在呼叫模型之前（見 app/ai/gateway.py）
       - key: LLM_DAILY_BUDGET_USD
-        value: "1.0"
+        value: "0.2"
+      - key: LLM_USER_REQUESTS_PER_MINUTE
+        value: "2"
+      - key: LLM_USER_REQUESTS_PER_DAY
+        value: "10"
+      # 前端（Vercel）網址，逗號分隔，例如 https://flashtix-demo.vercel.app,http://localhost:3000
+      # 不能填 "*"：正式環境會拒絕啟動
+      - key: CORS_ORIGINS
+        sync: false
+      # 這個部署是公開 Demo：開放「模擬付款」讓訪客能走完購票流程（沒有接真的金流）
+      - key: DEMO_PAYMENTS_ENABLED
+        value: "true"
       # 記憶體吃緊時改成 "false"：不載入 embedding 模型，RAG 端點回 503（實測開著約 270 MB / 512 MB）
       - key: EMBEDDINGS_ENABLED
         value: "true"

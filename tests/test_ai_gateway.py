@@ -191,3 +191,59 @@ async def test_real_local_client_unreachable_falls_back(client, make_user, use_g
     assert (r.json()["route"], r.json()["fallback_used"]) == ("cloud", True)
     failed, _ = await _calls()
     assert failed.error.startswith("local LLM failed")
+
+
+async def test_per_user_daily_limit(client, make_user, use_gateway):
+    use_gateway(cloud=FakeProvider("cloud", "claude-haiku-5-5"), per_day=2)
+    user = await make_user()
+
+    codes = [(await _classify(client, user.headers)).status_code for _ in range(3)]
+
+    assert codes == [200, 200, 429]
+    assert "今天" in (await _classify(client, user.headers)).json()["error"]["message"]
+
+
+async def test_concurrent_requests_from_same_user_are_rejected(client, make_user, use_gateway):
+    # 次數限制是「數已寫入的紀錄」：並行請求檢查時彼此都還沒寫入。用「同時只能一個」堵住
+    import asyncio
+
+    cloud = FakeProvider("cloud", "claude-haiku-5-5", delay=0.2)
+    use_gateway(cloud=cloud, per_minute=100)
+    user = await make_user()
+
+    results = await asyncio.gather(*(_classify(client, user.headers) for _ in range(5)))
+
+    codes = sorted(r.status_code for r in results)
+    assert codes == [200, 429, 429, 429, 429]
+    assert len(cloud.seen) == 1  # 只有一個請求真的打到模型
+
+
+async def test_limits_checked_before_model_is_called(client, make_user, use_gateway):
+    cloud = FakeProvider("cloud", "claude-haiku-5-5")
+    use_gateway(cloud=cloud, budget=0)  # 預算 0：一次都不能花
+    user = await make_user()
+
+    r = await _classify(client, user.headers)
+
+    assert r.status_code == 503
+    assert cloud.seen == []
+
+
+@pytest.mark.parametrize(
+    ("path", "body"),
+    [
+        ("/api/v1/ai/classify", {"message": "我想退票"}),
+        ("/api/v1/ai/agent", {"message": "我的訂單呢"}),
+        ("/api/v1/ai/event-draft", {"message": "下週六晚上的演唱會"}),
+        ("/api/v1/events/1/ask", {"question": "可以退票嗎"}),
+    ],
+)
+async def test_unauthenticated_users_never_reach_the_model(client, use_gateway, path, body):
+    cloud = FakeProvider("cloud", "claude-haiku-5-5")
+    use_gateway(cloud=cloud)
+
+    r = await client.post(path, json=body)
+
+    assert r.status_code == 401
+    assert cloud.seen == []
+    assert await _calls() == []

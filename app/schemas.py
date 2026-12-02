@@ -161,3 +161,8 @@ class PaymentWebhookIn(BaseModel):
     order_id: int
     status: str  # 例如 "succeeded"
     amount: Decimal | None = None
+
+
+class DemoPaymentOut(BaseModel):
+    result: str  # PROCESSED / IGNORED / NEEDS_REFUND / duplicate（與 webhook 回應相同）
+    order: OrderOut

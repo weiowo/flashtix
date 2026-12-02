@@ -14,8 +14,11 @@ SQL 交易；AI 只負責理解與產生文字，而且它的每一個輸入與�
 | 語言與框架 | Python 3.13、FastAPI、Pydantic v2、SQLAlchemy 2.0（async）、Alembic |
 | 資料 | PostgreSQL 16 + pgvector、Redis 7 |
 | AI | Claude API（Haiku 5.5）、vLLM / Ollama（OpenAI 相容）、BGE 中文 embedding（fastembed）、MCP Python SDK |
-| 品質 | pytest（112 個測試，皆使用真實 Postgres）、Ruff、GitHub Actions CI |
+| 品質 | pytest（132 個測試，皆使用真實 Postgres）、Ruff、GitHub Actions CI |
 | 部署 | Docker（多階段建置）、Docker Compose |
+
+**互動 Demo 前端**：[`web/`](web/)（Next.js + TypeScript + Tailwind），可以註冊、搶票、模擬付款、拿到 QR Code 票券，
+並親手試「連點購買只會成立一張訂單」。部署方式見 [`docs/DEPLOY_web_vercel_zh-TW.md`](docs/DEPLOY_web_vercel_zh-TW.md)。
 
 ---
 
@@ -226,7 +229,7 @@ uv run uvicorn app.main:app --reload
 打開 http://127.0.0.1:8000/docs 。Seed 帳號：`user@` / `organizer@` / `staff@` / `admin@flashtix.dev`。
 
 ```bash
-uv run pytest                                      # 112 個測試（會自動建立 flashtix_test 資料庫）
+uv run pytest                                      # 132 個測試（會自動建立 flashtix_test 資料庫）
 uv run python -m scripts.eval_ai                   # AI 評估
 uv run python -m scripts.load_test                 # 搶購壓測（需先啟動 API）
 uv run python -m scripts.estimate_vram             # VRAM 與雲地成本估算
@@ -248,6 +251,7 @@ docker compose --profile app up -d --build         # 整套服務都在容器內
 | POST | `/api/v1/orders` | 登入 | 下單，需 `Idempotency-Key` |
 | GET | `/api/v1/orders`、`/orders/{id}`、`/orders/{id}/tickets` | 本人 | 他人的訂單一律回 404 |
 | POST | `/api/v1/webhooks/payment` | HMAC 簽章 | 金流回呼 |
+| POST | `/api/v1/orders/{id}/demo-pay` | 本人（`DEMO_PAYMENTS_ENABLED=true` 才開放） | Demo 模擬付款，與 webhook 走同一段程式 |
 | POST | `/api/v1/tickets/{code}/verify` | STAFF / 該活動主辦方 / ADMIN | 核銷 |
 | GET | `/api/v1/events/{id}/policy/search` | 公開 | 政策檢索（不呼叫 LLM） |
 | POST | `/api/v1/events/{id}/ask` | 登入 | RAG 問答，附來源 |

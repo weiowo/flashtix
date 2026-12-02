@@ -2,12 +2,15 @@
 
 一次呼叫的流程：
   1. 輸入護欄：Prompt Injection → 直接擋下；個資 → 遮罩後才送出
-  2. 用量保護：每人每分鐘次數、全站每日花費上限
+  2. 用量保護：同一人同時只能有一個 AI 請求、每人每分鐘／每日次數、全站每日花費上限
+     （全部在呼叫模型「之前」檢查；被擋下的請求不會花到任何錢）
   3. 路由：簡單任務先走地端（免費），複雜任務走雲端
   4. 降級：地端失敗／逾時 → 自動改走雲端；全部失敗 → 友善錯誤，不讓主服務崩潰
   5. LLMOps：每次呼叫（含失敗與被擋）都記一筆指標
 """
 
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -72,11 +75,33 @@ class LLMGateway:
         local: LLMProvider | None,
         daily_budget_usd: float,
         user_requests_per_minute: int,
+        user_requests_per_day: int = 20,
     ) -> None:
         self.cloud = cloud
         self.local = local
         self.daily_budget = Decimal(str(daily_budget_usd))
         self.per_minute = user_requests_per_minute
+        self.per_day = user_requests_per_day
+        self._in_flight: set[int] = set()
+
+    @asynccontextmanager
+    async def user_slot(self, user_id: int | None) -> AsyncIterator[None]:
+        """同一個使用者同時只能有一個 AI 請求在跑。
+
+        次數限制是「數 llm_calls 裡已經寫入的紀錄」，如果同一人一口氣送 10 個並行請求，
+        每個請求檢查時前面的都還沒寫入 → 全部通過。先佔位就能堵住這個洞。
+        （單一 instance 的記憶體鎖；多台機器時要換成 Redis / DB advisory lock）
+        """
+        if user_id is None:  # 只有離線腳本（scripts/eval_ai.py）會不帶使用者
+            yield
+            return
+        if user_id in self._in_flight:
+            raise TooManyRequestsError("上一個 AI 請求還在處理中，請稍候")
+        self._in_flight.add(user_id)
+        try:
+            yield
+        finally:
+            self._in_flight.discard(user_id)
 
     def _route(self, task: TaskKind) -> list[LLMProvider]:
         if task == TaskKind.SIMPLE:
@@ -100,12 +125,41 @@ class LLMGateway:
         documents: str | None = None,
     ) -> GatewayResponse:
         """documents：RAG 檢索到的內容（系統提供、非使用者輸入），會放在使用者問題之前。"""
-        # (1) 輸入護欄 (2) 用量保護
-        masked = await self.guard_input(user_id=user_id, task_name=task_name, user_text=user_text)
-
         providers = self._route(task)
         if not providers:
             raise ServiceUnavailableError("AI 服務目前未啟用")
+        async with self.user_slot(user_id):
+            return await self._generate(
+                providers=providers,
+                user_id=user_id,
+                task_name=task_name,
+                task=task,
+                system=system,
+                user_text=user_text,
+                history=history,
+                max_tokens=max_tokens,
+                effort=effort,
+                json_schema=json_schema,
+                documents=documents,
+            )
+
+    async def _generate(
+        self,
+        *,
+        providers: list[LLMProvider],
+        user_id: int | None,
+        task_name: str,
+        task: TaskKind,
+        system: str,
+        user_text: str,
+        history: list[dict] | None,
+        max_tokens: int,
+        effort: Effort,
+        json_schema: dict | None,
+        documents: str | None,
+    ) -> GatewayResponse:
+        # (1) 輸入護欄 (2) 用量保護 —— 一定在第一次呼叫 provider 之前
+        masked = await self.guard_input(user_id=user_id, task_name=task_name, user_text=user_text)
 
         content = masked.text if documents is None else f"{documents}\n\n{masked.text}"
         messages = [*(history or []), {"role": "user", "content": content}]
@@ -203,6 +257,8 @@ class LLMGateway:
         provider = self.cloud
         if provider is None or not hasattr(provider, "chat"):
             raise ServiceUnavailableError("AI 服務目前未啟用")
+        # Agent 一個請求會呼叫模型好幾輪：每一輪都重新檢查全站預算，額度用完就立刻停
+        await self._check_budget()
         try:
             result: ChatResult = await provider.chat(
                 system=system, messages=messages, tools=tools, max_tokens=max_tokens, effort=effort
@@ -248,18 +304,25 @@ class LLMGateway:
 
     async def _check_limits(self, user_id: int | None) -> None:
         now = datetime.now(UTC)
-        async with SessionLocal() as db:
-            if user_id is not None:
+        day_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+        if user_id is not None:
+            async with SessionLocal() as db:
+                per_user = (
+                    select(func.count()).select_from(LLMCall).where(LLMCall.user_id == user_id)
+                )
                 recent = await db.scalar(
-                    select(func.count())
-                    .select_from(LLMCall)
-                    .where(
-                        LLMCall.user_id == user_id, LLMCall.created_at > now - timedelta(minutes=1)
-                    )
+                    per_user.where(LLMCall.created_at > now - timedelta(minutes=1))
                 )
                 if recent >= self.per_minute:
                     raise TooManyRequestsError("AI 使用次數太頻繁，請稍後再試")
-            day_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+                today = await db.scalar(per_user.where(LLMCall.created_at >= day_start))
+                if today >= self.per_day:
+                    raise TooManyRequestsError("你今天的 AI 使用次數已達上限，明天再來吧")
+        await self._check_budget()
+
+    async def _check_budget(self) -> None:
+        day_start = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
+        async with SessionLocal() as db:
             spent = await db.scalar(
                 select(func.coalesce(func.sum(LLMCall.estimated_cost_usd), 0)).where(
                     LLMCall.created_at >= day_start
@@ -325,6 +388,7 @@ def build_gateway(settings: Settings) -> LLMGateway:
         local=local,
         daily_budget_usd=settings.llm_daily_budget_usd,
         user_requests_per_minute=settings.llm_user_requests_per_minute,
+        user_requests_per_day=settings.llm_user_requests_per_day,
     )
 
 
