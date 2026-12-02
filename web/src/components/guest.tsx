@@ -5,6 +5,7 @@ import { friendlyMessage } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { updateGuest, useGuest } from "@/lib/guest";
 import { useServer } from "@/lib/server-status";
+import { GuestTip } from "./event/tips";
 import { Button, Spinner } from "./ui";
 
 function errorMessage(err: unknown): string {
@@ -84,7 +85,8 @@ export function GuestButton({
           </>
         ) : (
           "不用填任何資料：自動建立一個只屬於你的訪客帳號"
-        )}
+        )}{" "}
+        <GuestTip />
       </p>
       {error && (
         <p role="alert" className="rounded-lg bg-bad-soft px-3 py-2 text-sm text-bad">
