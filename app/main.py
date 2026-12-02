@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.v1 import api_router
 from app.core.config import get_settings
+from app.core.cors import add_cors
 from app.core.errors import register_error_handlers
 from app.core.request_id import RequestIDMiddleware
 from app.db.session import engine, get_db
@@ -33,6 +34,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
 
 app = FastAPI(title="FlashTix", version="0.1.0", lifespan=lifespan)
 app.add_middleware(RequestIDMiddleware)
+add_cors(app, get_settings().cors_origin_list)
 register_error_handlers(app)
 app.include_router(api_router)
 

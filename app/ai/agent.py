@@ -263,6 +263,26 @@ async def run_agent(
     message: str,
     max_steps: int = MAX_STEPS,
 ) -> AgentResult:
+    async with gateway.user_slot(user.id):  # 同一人同時只能跑一個 Agent
+        return await _run_agent(
+            gateway=gateway,
+            db=db,
+            user=user,
+            embedder=embedder,
+            message=message,
+            max_steps=max_steps,
+        )
+
+
+async def _run_agent(
+    *,
+    gateway: LLMGateway,
+    db: AsyncSession,
+    user: User,
+    embedder: Embedder,
+    message: str,
+    max_steps: int = MAX_STEPS,
+) -> AgentResult:
     masked = await gateway.guard_input(user_id=user.id, task_name="agent", user_text=message)
     guardrail = "pii_masked" if masked.triggered else None
     tools = AgentTools(db, user, embedder)
