@@ -90,6 +90,14 @@ async def create_order(
             raise NotFoundError(f"ticket type {item.ticket_type_id} not found in this event")
         if not (tt.sale_starts_at <= now < tt.sale_ends_at):
             raise ConflictError(f"ticket type {tt.id} is not on sale now")
+        # 快速失敗（fast-fail）：用「不加鎖的讀取」先看一眼庫存，已經賣完就直接 409，
+        # 不必去排隊搶熱門列的鎖。這只是優化、不是防超賣的保證：
+        # 讀到的值可能過時，真正的判斷仍是下面 (5) 的原子條件更新。
+        # 放在冪等檢查 (1) 之後：已成功的訂單重送時，即使現在賣完了也要拿回原訂單。
+        if tt.available_quantity < item.quantity:
+            raise ConflictError(
+                f"ticket type {tt.id} is sold out", details={"ticket_type_id": tt.id}
+            )
 
     # (4) 個人購買上限：已佔用（PENDING + PAID）+ 這次 <= max_per_user
     bought_rows = await db.execute(
