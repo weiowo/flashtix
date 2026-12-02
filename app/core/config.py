@@ -73,6 +73,12 @@ class Settings(BaseSettings):
     # 開啟後，登入的使用者可以把「自己的 PENDING 訂單」模擬付款（走跟金流 webhook 同一條路徑）
     # 只給 Demo 網站用；預設關閉，正式金流環境絕對不要開
     demo_payments_enabled: bool = False
+    # 每個 IP 每小時最多註冊幾個帳號（前端「一鍵試玩」會自動註冊訪客帳號，用來防腳本灌帳號）
+    # 同一個 IP 可能是一整間教室 / 公司的 NAT，所以不要設太低
+    register_per_ip_per_hour: int = 20
+    # 用 X-Forwarded-For 的第一個 IP 當作用戶端 IP（Render 等反向代理後面必須開，
+    # 否則所有人看起來都是代理的 IP、共用同一個額度）。這個 header 可被偽造 → 這只是輕量防護
+    trust_proxy_headers: bool = True
 
     # --- RAG ---
     embedding_model: str = "BAAI/bge-small-zh-v1.5"  # 中文 BGE，512 維，約 90 MB
