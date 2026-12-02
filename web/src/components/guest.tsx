@@ -1,15 +1,14 @@
 "use client";
 
 import { useState } from "react";
-import { ApiError } from "@/lib/api";
+import { friendlyMessage } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { updateGuest, useGuest } from "@/lib/guest";
 import { useServer } from "@/lib/server-status";
 import { Button, Spinner } from "./ui";
 
 function errorMessage(err: unknown): string {
-  if (err instanceof ApiError) return err.message;
-  return err instanceof Error ? err.message : "發生錯誤，請再試一次";
+  return friendlyMessage(err);
 }
 
 /** 「一鍵試玩」按鈕：伺服器還在喚醒時也能先按，醒來後自動完成註冊 + 登入。 */
@@ -44,8 +43,8 @@ export function GuestButton({
   const waiting = busy && status !== "ready";
   const label = waiting
     ? compact
-      ? "喚醒中⋯"
-      : "伺服器喚醒中，醒來後自動登入⋯"
+      ? "載入中⋯"
+      : "載入中，完成後自動登入⋯"
     : busy
       ? "登入中⋯"
       : "⚡ 一鍵試玩";

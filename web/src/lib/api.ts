@@ -35,6 +35,21 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * 給一般使用者看的錯誤訊息。後端有些訊息是英文（給開發者看的），
+ * 有中文就直接用，否則依 HTTP 狀態碼換成白話。
+ */
+export function friendlyMessage(err: unknown): string {
+  if (!(err instanceof ApiError)) return err instanceof Error && /[一-鿿]/.test(err.message) ? err.message : "發生錯誤，請再試一次";
+  if (/[一-鿿]/.test(err.message)) return err.message;
+  if (err.status === 401) return "登入已逾時，請重新登入";
+  if (err.status === 403) return "你沒有權限進行這個操作";
+  if (err.status === 404) return "找不到相關資料";
+  if (err.status === 429) return "操作太頻繁，請稍後再試";
+  if (err.status >= 500) return "系統忙碌中，請稍後再試";
+  return "發生錯誤，請再試一次";
+}
+
 type RequestOptions = {
   method?: "GET" | "POST" | "PATCH";
   body?: unknown;
