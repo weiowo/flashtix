@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { AiGuardrails, HowItWorks } from "@/components/how-it-works";
+import { AiGuardrails, HowItWorks, LoadTestResults } from "@/components/how-it-works";
 
 export const metadata: Metadata = { title: "運作原理｜FlashTix" };
 
@@ -13,6 +13,7 @@ export default function HowItWorksPage() {
         </p>
       </header>
       <HowItWorks />
+      <LoadTestResults />
       <AiGuardrails />
     </div>
   );
