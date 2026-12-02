@@ -64,3 +64,13 @@ async def test_rag_returns_503_when_embeddings_disabled(client: AsyncClient, mak
         f"/api/v1/events/{event_id}/ask", json={"question": "可以退票嗎"}, headers=user.headers
     )
     assert r.status_code == 503
+
+
+def test_render_blueprint_keeps_ai_costs_low() -> None:
+    """API 額度只有 US$5：正式環境的每日上限要壓低，避免一次被刷光。"""
+    from pathlib import Path
+
+    blueprint = (Path(__file__).parent.parent / "render.yaml").read_text()
+    assert 'key: LLM_DAILY_BUDGET_USD\n        value: "0.2"' in blueprint
+    assert "key: LLM_USER_REQUESTS_PER_DAY" in blueprint
+    assert "key: CORS_ORIGINS\n        sync: false" in blueprint
