@@ -243,8 +243,8 @@ uv run python -m scripts.index_policies  # 用真的 BGE 模型建索引（第�
 - 在本機 CPU 跑（fastembed / ONNX Runtime），**不用 API key、不花錢**；Claude API 沒有提供 embedding
 - **延遲載入**：第一次用到才載入，不拖慢啟動
 - 推論是 CPU 密集的同步程式 → 用 `asyncio.to_thread` 丟到執行緒，**不卡住事件迴圈**（week 1 §async 的觀念）
-- Docker build 時就把模型下載進 image，Render 冷啟動不用再下載
-- 記憶體：容器實測約 250 MB，Render 免費方案 512 MB 放得下
+- Docker build 時就把模型下載進 image，容器啟動時不用再下載
+- 記憶體：容器實測約 250 MB，部署主機的 512 MB 記憶體放得下
 
 **向量是什麼？** 模型把一段文字轉成 512 個數字，意思相近的文字，向量的方向也相近。
 「可以退錢嗎」跟「退票政策：…可申請全額退票」沒有共用的詞，但向量很接近（cosine 相似度 0.67）。
@@ -519,7 +519,7 @@ uv run python -m scripts.eval_ai --chunk-sizes 40,80,120  # 比較切塊大小
 
 **已知限制**：「遲到了還能進去嗎」在三種切塊下都沒排第一（第二名才是正確答案）。
 因為「遲到」和「開始後 30 分鐘停止入場」字面差很多，小模型的語意理解有限。
-可能的改善：換更大的 embedding 模型、加 reranker（重新排序模型），但都會增加記憶體與延遲，Render 免費方案的 512 MB 放不下。
+可能的改善：換更大的 embedding 模型、加 reranker（重新排序模型），但都會增加記憶體與延遲，部署主機的 512 MB 記憶體放不下。
 
 **自我檢查**
 1. hit@3 是 100%，為什麼還要看 hit@1 和 MRR？

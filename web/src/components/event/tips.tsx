@@ -98,12 +98,3 @@ export function GuestTip() {
     </InfoTip>
   );
 }
-
-export function WakeTip() {
-  return (
-    <InfoTip title="為什麼第一次要等一下">
-      <p>後端架在 Render 免費方案，閒置一陣子會休眠，第一次連線大約要等 30–60 秒，醒來之後就很快了。</p>
-      <p>前端會持續偵測伺服器狀態，醒來後自動載入，不用重新整理。</p>
-    </InfoTip>
-  );
-}
