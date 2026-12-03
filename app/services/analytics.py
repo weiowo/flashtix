@@ -21,6 +21,7 @@ from app.db.models import (
     TicketStatus,
     TicketType,
 )
+from app.services.simulation import not_sandbox_event
 
 TAIPEI = ZoneInfo("Asia/Taipei")
 HIGH_VELOCITY_ORDERS_PER_HOUR = 5  # 一小時內下單超過這個數 → 疑似黃牛／機器人
@@ -71,7 +72,7 @@ async def event_metrics(db: AsyncSession) -> list[dict]:
         ).all()
     }
 
-    events = await db.scalars(select(Event).order_by(Event.starts_at))
+    events = await db.scalars(select(Event).where(not_sandbox_event()).order_by(Event.starts_at))
     out = []
     for e in events:
         cap = int(capacity.get(e.id) or 0)

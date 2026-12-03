@@ -22,6 +22,7 @@ from app.schemas import (
     TicketTypeOut,
 )
 from app.services.audit import add_audit_log
+from app.services.simulation import not_sandbox_event
 
 router = APIRouter(prefix="/events", tags=["events"])
 logger = logging.getLogger(__name__)
@@ -59,7 +60,9 @@ async def _get_owned_event(db: DB, event_id: int, user: User) -> Event:
 @router.get("")
 async def list_events(db: DB) -> list[EventOut]:
     rows = await db.scalars(
-        select(Event).where(Event.status == EventStatus.PUBLISHED).order_by(Event.starts_at)
+        select(Event)
+        .where(Event.status == EventStatus.PUBLISHED, not_sandbox_event())
+        .order_by(Event.starts_at)
     )
     return [EventOut.model_validate(e) for e in rows]
 
