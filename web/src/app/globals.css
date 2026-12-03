@@ -1,45 +1,26 @@
 @import "tailwindcss";
 
+/* 暗色演唱會主題：深紫黑底 + 霓虹粉紫重點色。所有元件都透過這些 token 上色，改這裡就能換整站風格 */
 :root {
-  --bg: #f6f5f2;
-  --surface: #ffffff;
-  --surface-2: #f0eee9;
-  --ink: #1c1b19;
-  --muted: #6b675f;
-  --line: #e3e0d8;
-  --accent: #e8590c;
-  --accent-soft: #fff1e6;
+  color-scheme: dark;
+  --bg: #07060c;
+  --surface: #110f1a;
+  --surface-2: #1a1727;
+  --ink: #f5f2ff;
+  --muted: #9d96b8;
+  --line: #2a2542;
+  --accent: #ff3d8b;
+  --accent-soft: #3a1028;
   --accent-ink: #ffffff;
-  --ok: #2b8a3e;
-  --ok-soft: #e6f4ea;
-  --warn: #b35c00;
-  --warn-soft: #fff4e0;
-  --bad: #c92a2a;
-  --bad-soft: #fdecec;
-  --info: #1864ab;
-  --info-soft: #e7f1fb;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #121211;
-    --surface: #1b1b19;
-    --surface-2: #242421;
-    --ink: #eeece7;
-    --muted: #a09b91;
-    --line: #2f2e2a;
-    --accent: #ff7a2e;
-    --accent-soft: #3a2114;
-    --accent-ink: #1a0d05;
-    --ok: #69db7c;
-    --ok-soft: #17301d;
-    --warn: #ffc078;
-    --warn-soft: #362812;
-    --bad: #ff8787;
-    --bad-soft: #3a1a1a;
-    --info: #74c0fc;
-    --info-soft: #14283a;
-  }
+  --accent-2: #8b5cf6;
+  --ok: #3ef08a;
+  --ok-soft: #0f2e1d;
+  --warn: #ffb547;
+  --warn-soft: #33240e;
+  --bad: #ff5d6c;
+  --bad-soft: #3a1219;
+  --info: #5cc8ff;
+  --info-soft: #0e2536;
 }
 
 @theme inline {
@@ -52,6 +33,7 @@
   --color-accent: var(--accent);
   --color-accent-soft: var(--accent-soft);
   --color-accent-ink: var(--accent-ink);
+  --color-accent-2: var(--accent-2);
   --color-ok: var(--ok);
   --color-ok-soft: var(--ok-soft);
   --color-warn: var(--warn);
@@ -65,8 +47,56 @@
 }
 
 body {
-  background: var(--bg);
+  background-color: var(--bg);
+  /* 舞台聚光燈：兩道柔光固定在背景 */
+  background-image:
+    radial-gradient(60rem 30rem at 15% -10%, rgb(255 61 139 / 0.16), transparent 60%),
+    radial-gradient(50rem 28rem at 90% -5%, rgb(139 92 246 / 0.18), transparent 60%);
+  background-attachment: fixed;
   color: var(--ink);
+}
+
+/* 霓虹漸層文字 */
+.text-neon {
+  background: linear-gradient(90deg, var(--accent), var(--accent-2) 55%, var(--info));
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: neon-shift 6s ease-in-out infinite;
+}
+
+/* 霓虹外框卡片 */
+.neon-card {
+  position: relative;
+  border: 1px solid transparent;
+  background:
+    linear-gradient(var(--surface), var(--surface)) padding-box,
+    linear-gradient(135deg, rgb(255 61 139 / 0.7), rgb(139 92 246 / 0.5), rgb(92 200 255 / 0.4)) border-box;
+  box-shadow: 0 0 40px -12px rgb(255 61 139 / 0.45);
+}
+
+@keyframes neon-shift {
+  0%, 100% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+}
+
+@keyframes pop {
+  0% { transform: scale(0.4); }
+  60% { transform: scale(1.35); }
+  100% { transform: scale(1); }
+}
+
+@keyframes rise {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.animate-pop { animation: pop 320ms ease-out both; }
+.animate-rise { animation: rise 500ms ease-out both; }
+
+@media (prefers-reduced-motion: reduce) {
+  .text-neon, .animate-pop, .animate-rise { animation: none; }
 }
 
 ::selection {
