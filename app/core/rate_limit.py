@@ -1,4 +1,4 @@
-"""簡單的記憶體內限流（sliding window），目前只用在 POST /auth/register。
+"""簡單的記憶體內限流（sliding window），用於公開的高風險 POST API。
 
 為什麼需要：前端的「一鍵試玩」會在瀏覽器自動產生訪客帳號並呼叫公開的註冊 API，
 沒有任何限制的話，一支腳本就能灌爆 users 表。
@@ -26,7 +26,9 @@ class SlidingWindowLimiter:
         limit: int,
         window_seconds: float,
         clock: Callable[[], float] = time.monotonic,
+        message: str = "註冊次數太多，請稍後再試",
     ) -> None:
+        self.message = message
         self.limit = limit
         self.window = window_seconds
         self._clock = clock
@@ -41,7 +43,7 @@ class SlidingWindowLimiter:
         if len(hits) >= self.limit:
             retry_after = int(hits[0] + self.window - now) + 1
             raise TooManyRequestsError(
-                "註冊次數太多，請稍後再試",
+                self.message,
                 details={"retry_after_seconds": retry_after},
             )
         hits.append(now)
