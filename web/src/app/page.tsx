@@ -45,6 +45,7 @@ export default function Home() {
           </a>
         </p>
       </section>
+      <FlashSaleSimulator />
       {error && <Notice tone="bad">{error}</Notice>}
       {!events && !error && (
         <Card className="flex items-center gap-3 text-muted">
@@ -71,7 +72,6 @@ export default function Home() {
         </div>
       )}
       {current !== null && <EventExperience key={current} eventId={current} />}
-      <FlashSaleSimulator />
     </div>
   );
 }
