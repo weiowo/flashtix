@@ -26,6 +26,7 @@ from app.ai.embeddings import Embedder
 from app.ai.gateway import LLMGateway
 from app.ai.rag import retrieve
 from app.db.models import Event, EventStatus, Order, Ticket, TicketType, User
+from app.services.simulation import not_sandbox_event
 
 logger = logging.getLogger(__name__)
 
@@ -142,7 +143,7 @@ class AgentTools:
     async def list_events(self, _: _NoArgs) -> list[dict]:
         rows = await self.db.scalars(
             select(Event)
-            .where(Event.status == EventStatus.PUBLISHED)
+            .where(Event.status == EventStatus.PUBLISHED, not_sandbox_event())
             .order_by(Event.starts_at)
             .limit(20)
         )

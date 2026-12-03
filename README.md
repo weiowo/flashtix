@@ -14,7 +14,7 @@ SQL 交易；AI 只負責理解與產生文字，而且它的每一個輸入與�
 | 語言與框架 | Python 3.13、FastAPI、Pydantic v2、SQLAlchemy 2.0（async）、Alembic |
 | 資料 | PostgreSQL 16 + pgvector、Redis 7 |
 | AI | Claude API（Haiku 5.5）、vLLM / Ollama（OpenAI 相容）、BGE 中文 embedding（fastembed）、MCP Python SDK |
-| 品質 | pytest（132 個測試，皆使用真實 Postgres）、Ruff、GitHub Actions CI |
+| 品質 | pytest（146 個測試，皆使用真實 Postgres）、Ruff、GitHub Actions CI |
 | 部署 | Docker（多階段建置）、Docker Compose |
 
 **互動 Demo 前端**：[`web/`](web/)（Next.js + TypeScript + Tailwind），可以註冊、搶票、模擬付款、拿到 QR Code 票券，
@@ -110,6 +110,16 @@ stateDiagram-v2
 - **核銷**：`UPDATE tickets SET status='USED' WHERE ticket_code=? AND status='UNUSED'`，同一張票只會成功一次
 - **Webhook 驗簽**：HMAC-SHA256 對**原始 bytes** 驗簽、`hmac.compare_digest` 防時序攻擊，驗簽在解析 JSON 之前
 - **稽核**：`audit_logs` 與業務變更在同一個交易內寫入，並記錄 `X-Request-ID`
+
+---
+
+### 2.4 線上搶票模擬器
+
+網站首頁的「Live 搶票模擬」讓訪客親眼看到防超賣：伺服器讓最多 300 位買家**同時**下單，走的是與正式下單
+相同的 `create_order()`，前端依每個請求的真實完成時間重播，最後的「超賣 0 張」是重新查資料庫的結果。
+
+為了不影響正式資料：使用臨時活動與帳號、跑完即刪除（中途重啟的殘留會在下一場開始前清掉）、
+不出現在活動列表 / AI 客服 / 營運指標、同一時間只跑一場、最多佔用 20 條資料庫連線、依 IP 限流。
 
 ---
 
@@ -229,7 +239,7 @@ uv run uvicorn app.main:app --reload
 打開 http://127.0.0.1:8000/docs 。Seed 帳號：`user@` / `organizer@` / `staff@` / `admin@flashtix.dev`。
 
 ```bash
-uv run pytest                                      # 132 個測試（會自動建立 flashtix_test 資料庫）
+uv run pytest                                      # 146 個測試（會自動建立 flashtix_test 資料庫）
 uv run python -m scripts.eval_ai                   # AI 評估
 uv run python -m scripts.load_test                 # 搶購壓測（需先啟動 API）
 uv run python -m scripts.estimate_vram             # VRAM 與雲地成本估算
@@ -259,6 +269,7 @@ docker compose --profile app up -d --build         # 整套服務都在容器內
 | POST | `/api/v1/ai/event-draft` | 主辦方 / ADMIN | 活動草稿 |
 | POST | `/api/v1/ai/guardrails/check` | 登入 | 展示護欄效果（不呼叫 LLM） |
 | GET | `/api/v1/ai/metrics` | ADMIN | LLMOps 儀表板 |
+| POST | `/api/v1/demo/flash-sale` | 公開（依 IP 限流） | 搶票模擬：真實交易、沙盒資料，跑完即刪除 |
 | GET | `/health`、`/health/db` | 公開 | Liveness / Readiness |
 
 錯誤格式統一為 `{"error": {"code": "...", "message": "...", "details": {...}}}`。
@@ -308,7 +319,7 @@ docs/                學習筆記
 **已完成並以測試驗證**
 - 交易核心：認證與 RBAC、活動與票種管理、防超賣下單、冪等、金流 Webhook、逾時釋放、核銷、稽核
 - AI：Gateway（護欄、路由、降級、用量保護、LLMOps）、RAG、活動草稿助手、客服 Agent、MCP Server
-- 評估與量測：112 個測試、AI 評估腳本、搶購壓測、VRAM／成本估算
+- 評估與量測：146 個測試、AI 評估腳本、搶購壓測、VRAM／成本估算
 - 工程：多階段 Dockerfile（非 root 執行、內含 embedding 模型）、GitHub Actions CI（lint、migration 雙向測試、pytest、Docker build）
 - 部署：**Render（API，Docker）＋ Neon（PostgreSQL + pgvector）**——`render.yaml` Blueprint、啟動時自動 migration、Neon 連線字串自動轉換；在 512 MB 記憶體上限下實測約 117 MiB（閒置）／266 MiB（載入 embedding 模型後）。步驟見 [`docs/DEPLOY_render_neon_zh-TW.md`](docs/DEPLOY_render_neon_zh-TW.md)
 
