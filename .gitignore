@@ -4,3 +4,11 @@ __pycache__/
 .env
 .pytest_cache/
 .ruff_cache/
+
+# 個人筆記，只留在本機
+notes/
+
+# 本機工具設定
+.claude/
+.mcp.json
+skills-lock.json
