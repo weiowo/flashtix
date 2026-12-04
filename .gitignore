@@ -4,3 +4,6 @@ __pycache__/
 .env
 .pytest_cache/
 .ruff_cache/
+
+# 個人筆記，只留在本機
+notes/
