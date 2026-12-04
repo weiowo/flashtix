@@ -7,3 +7,8 @@ __pycache__/
 
 # 個人筆記，只留在本機
 notes/
+
+# 本機工具設定
+.claude/
+.mcp.json
+skills-lock.json
