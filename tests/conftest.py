@@ -29,7 +29,11 @@ from sqlalchemy.engine import make_url  # noqa: E402
 
 from app.ai.embeddings import get_embedder  # noqa: E402
 from app.ai.gateway import LLMGateway, get_gateway  # noqa: E402
-from app.core.rate_limit import SlidingWindowLimiter, get_register_limiter  # noqa: E402
+from app.core.rate_limit import (  # noqa: E402
+    SlidingWindowLimiter,
+    get_login_limiter,
+    get_register_limiter,
+)
 from app.core.security import create_access_token  # noqa: E402
 from app.db.base import Base  # noqa: E402
 from app.db.models import Event, EventStatus, TicketType, User, UserRole  # noqa: E402
@@ -86,6 +90,15 @@ def register_limiter() -> Iterator[SlidingWindowLimiter]:
     app.dependency_overrides[get_register_limiter] = lambda: limiter
     yield limiter
     app.dependency_overrides.pop(get_register_limiter, None)
+
+
+@pytest.fixture(autouse=True)
+def login_limiter() -> Iterator[SlidingWindowLimiter]:
+    """每個測試一個全新的登入限流器。"""
+    limiter = SlidingWindowLimiter(limit=30, window_seconds=900)
+    app.dependency_overrides[get_login_limiter] = lambda: limiter
+    yield limiter
+    app.dependency_overrides.pop(get_login_limiter, None)
 
 
 @pytest.fixture

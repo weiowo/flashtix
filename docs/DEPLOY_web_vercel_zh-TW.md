@@ -86,7 +86,8 @@ npm run lint && npm run build     # 送 PR 前檢查
 - **AI 成本**：所有限制都在呼叫模型之前檢查；未登入的請求在認證那層就被擋（401），連 AI 模組都進不去。
   「政策搜尋」只做檢索、不呼叫 LLM，可以放心讓訪客玩。
 - **Token 存在 localStorage**：Demo 用、跨網域（Vercel ↔ Render）最簡單的做法。正式產品會改成
-  同網域的 HttpOnly cookie（例如用 Next.js Route Handler 當 BFF 轉發），降低 XSS 偷 token 的風險。
+  同網域的 HttpOnly cookie（例如用 Next.js Route Handler 當 BFF 轉發），降低 XSS 偷 token 的風險；
+  改用 cookie 後還要加 CSRF 防護。目前的緩解：token 60 分鐘過期、訪客帳號只有 USER 角色。
 
 ---
 
