@@ -36,6 +36,10 @@ services:
         value: "2"
       - key: LLM_USER_REQUESTS_PER_DAY
         value: "10"
+      # 限流用：X-Forwarded-For 從右邊數第幾個是用戶端 IP。Render 上的格式是
+      # 「<用戶端>, <Cloudflare>, <Render 內部 10.x>」→ 3（Render 沒有正式文件，部署後要確認）
+      - key: TRUSTED_PROXY_COUNT
+        value: "3"
       # 前端（Vercel）網址，逗號分隔，例如 https://flashtix-demo.vercel.app,http://localhost:3000
       # 不能填 "*"：正式環境會拒絕啟動
       - key: CORS_ORIGINS

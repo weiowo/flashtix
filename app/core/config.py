@@ -2,7 +2,7 @@ from functools import lru_cache
 from typing import Literal
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
-from pydantic import PostgresDsn, RedisDsn, SecretStr, field_validator, model_validator
+from pydantic import Field, PostgresDsn, RedisDsn, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _DEV_JWT_SECRET = "dev-only-change-me-please-32bytes!"
@@ -76,9 +76,12 @@ class Settings(BaseSettings):
     # 每個 IP 每小時最多註冊幾個帳號（前端「一鍵試玩」會自動註冊訪客帳號，用來防腳本灌帳號）
     # 同一個 IP 可能是一整間教室 / 公司的 NAT，所以不要設太低
     register_per_ip_per_hour: int = 20
-    # 用 X-Forwarded-For 的第一個 IP 當作用戶端 IP（Render 等反向代理後面必須開，
-    # 否則所有人看起來都是代理的 IP、共用同一個額度）。這個 header 可被偽造 → 這只是輕量防護
-    trust_proxy_headers: bool = True
+    # 每個 IP 每 15 分鐘最多嘗試登入幾次（成功、失敗都算），用來防暴力猜密碼
+    login_per_ip_per_15_minutes: int = Field(default=30, ge=1)
+    # API 前面有幾層「會附加 X-Forwarded-For」的可信任代理：用戶端 IP = 從右邊數第 N 個。
+    # 0 = 沒有代理，完全不看這個 header。部署在代理後面一定要設，否則所有人會共用同一個額度；
+    # 但也不能設得比實際多，否則會讀到用戶端自己填的（可偽造的）值
+    trusted_proxy_count: int = Field(default=0, ge=0)
 
     # --- RAG ---
     embedding_model: str = "BAAI/bge-small-zh-v1.5"  # 中文 BGE，512 維，約 90 MB

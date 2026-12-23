@@ -7,15 +7,19 @@
 重啟會歸零也無所謂（這只是防濫用，不是計費）。多台機器時要改成 Redis（INCR + EXPIRE）。
 """
 
+import logging
 import time
 from collections import deque
 from collections.abc import Callable
 from functools import lru_cache
+from ipaddress import IPv6Address, IPv6Network, ip_address
 
 from fastapi import Request
 
 from app.core.config import get_settings
 from app.core.errors import TooManyRequestsError
+
+logger = logging.getLogger(__name__)
 
 
 class SlidingWindowLimiter:
@@ -58,22 +62,54 @@ class SlidingWindowLimiter:
 
 
 def client_ip(request: Request) -> str:
-    """取得用戶端 IP。
+    """取得用戶端 IP，當作限流的 key。
 
-    在 Render 這類反向代理後面，request.client.host 是代理的 IP（所有人都一樣），
-    要從 X-Forwarded-For 取第一個 IP（最原始的用戶端）。這個 header 可以被用戶端偽造，
-    偽造只能「換一個 key」繞過限流，不會害到別人；對這種輕量防護可以接受。
-    想要更嚴格：TRUST_PROXY_HEADERS=false（只在沒有代理、直接對外時才合理）。
+    每一層代理都把「連進來的 IP」附加在 X-Forwarded-For 的最右邊，所以左邊的值是用戶端自己
+    可以亂填的，只有右邊 trusted_proxy_count 個是可信任的代理寫的 → 從右邊數第 N 個。
+    數量不足或格式不對時退回連線 IP：大家會共用額度，但至少無法偽造。
     """
-    if get_settings().trust_proxy_headers:
-        forwarded = request.headers.get("x-forwarded-for", "")
-        first = forwarded.split(",")[0].strip()
-        if first:
-            return first
-    return request.client.host if request.client else "unknown"
+    peer = request.client.host if request.client else "unknown"
+    count = get_settings().trusted_proxy_count
+    if count == 0:
+        return _rate_limit_key(peer) or peer
+    # header 可能重複出現多次，要全部接起來才能從最右邊數
+    hops = [h.strip() for h in ",".join(request.headers.getlist("x-forwarded-for")).split(",")]
+    key = _rate_limit_key(hops[-count]) if len(hops) >= count else None
+    if key is None:
+        logger.warning(
+            "X-Forwarded-For does not match TRUSTED_PROXY_COUNT=%d (got %d entries); "
+            "rate limiting by peer address",
+            count,
+            len([h for h in hops if h]),
+        )
+        return _rate_limit_key(peer) or peer
+    return key
+
+
+def _rate_limit_key(value: str) -> str | None:
+    """IPv4 用完整位址；IPv6 用 /64（一個用戶通常拿到整個 /64，逐一換位址就能繞過限流）。"""
+    try:
+        ip = ip_address(value)
+    except ValueError:
+        return None
+    if isinstance(ip, IPv6Address):
+        if ip.ipv4_mapped:
+            return str(ip.ipv4_mapped)
+        return str(IPv6Network((int(ip), 64), strict=False))
+    return str(ip)
 
 
 @lru_cache
 def get_register_limiter() -> SlidingWindowLimiter:
     """FastAPI 依賴：整個程序共用一個 limiter（測試可用 dependency_overrides 換掉）。"""
     return SlidingWindowLimiter(limit=get_settings().register_per_ip_per_hour, window_seconds=3600)
+
+
+@lru_cache
+def get_login_limiter() -> SlidingWindowLimiter:
+    """只依 IP、不依帳號限流：依帳號鎖定的話，任何人都能故意猜錯密碼把別人鎖在外面。"""
+    return SlidingWindowLimiter(
+        limit=get_settings().login_per_ip_per_15_minutes,
+        window_seconds=15 * 60,
+        message="登入次數太多，請稍後再試",
+    )

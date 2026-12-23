@@ -4,6 +4,8 @@ export const API_BASE_URL = (
   process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000"
 ).replace(/\/$/, "");
 
+// 已知取捨：token 放 localStorage，網站若有 XSS 就會被偷走（token 60 分鐘後過期）。
+// 改用 HttpOnly cookie 需要同網域的 BFF 與 CSRF 防護，見 docs/DEPLOY_web_vercel_zh-TW.md 第 4 節。
 const TOKEN_KEY = "flashtix.token";
 
 export function getToken(): string | null {
