@@ -63,7 +63,7 @@ Next.js、Docker、GitHub Actions、Render、Neon
 | Prompt Injection 攔截 | 14/14（補上漏網句型後的結果，偏樂觀） |
 | Agent 越權攔截 | 6/6 |
 | 自架 GPU 的損益兩平點（估算） | 相較 Claude Haiku，每月約 370 萬次請求 |
-| 自動化測試 | 146 個，使用真實 PostgreSQL |
+| 自動化測試 | 156 個，使用真實 PostgreSQL |
 
 重現方式：`scripts/load_test.py`、`scripts/eval_ai.py`、`scripts/estimate_vram.py`
 

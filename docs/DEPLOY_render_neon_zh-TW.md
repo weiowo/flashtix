@@ -76,6 +76,7 @@ repo 根目錄的 [`render.yaml`](../render.yaml) 是 Render Blueprint，描述�
    - `JWT_SECRET`、`PAYMENT_WEBHOOK_SECRET`：Render 自動產生隨機值（`generateValue: true`）
    - `APP_ENV=production`：正式環境模式，若金鑰還是開發預設值，**程式會拒絕啟動**（避免用公開的預設值簽 JWT）
    - `LLM_CLOUD_MODEL=claude-haiku-5-5`、`LLM_DAILY_BUDGET_USD=1.0`、`EMBEDDINGS_ENABLED=true`
+   - `TRUSTED_PROXY_COUNT=3`：限流用，從 `X-Forwarded-For` 右邊數第 3 個才是用戶端 IP（Cloudflare → Render → 容器內代理）。Render 沒有正式文件說明層數；設太大可被偽造，設太小所有人會共用同一個額度
    - 不需要 `REDIS_URL`：程式目前沒用到 Redis，不設定也能啟動
    - 不需要 `PORT`：Render 會自動注入，`scripts/start.sh` 會聽 `$PORT`
 
@@ -108,7 +109,7 @@ repo 根目錄的 [`render.yaml`](../render.yaml) 是 Render Blueprint，描述�
 API=https://flashtix-api-xxxx.onrender.com   # 換成你的網址
 
 curl $API/health          # {"status":"ok"}（不碰資料庫）
-curl $API/health/db       # {"status":"ok","postgres":"PostgreSQL 16.x ..."}（有連到 Neon）
+curl $API/health/db       # {"status":"ok"}（有連到 Neon；連不到會回 500）
 ```
 
 瀏覽器打開 `$API/docs` 會看到 Swagger UI。

@@ -17,10 +17,12 @@ services:
 
   redis:
     image: redis:7-alpine
-    ports:
-      - "6379:6379"
+    # 不對外開 port：只有同一個 compose 網路裡的容器連得到；要手動查看時用 docker compose exec redis redis-cli
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:?請在 .env 設定 REDIS_PASSWORD（見 .env.example）}"]
+    environment:
+      REDISCLI_AUTH: ${REDIS_PASSWORD}  # redis-cli（healthcheck）會自動用這個密碼登入
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]
       interval: 5s
       timeout: 3s
       retries: 10
@@ -39,7 +41,7 @@ services:
     environment:
       # 容器之間用「服務名稱」互連：host 是 postgres、port 是容器內的 5432（不是對外的 5434）
       DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-flashtix}:${POSTGRES_PASSWORD:-flashtix}@postgres:5432/${POSTGRES_DB:-flashtix}
-      REDIS_URL: redis://redis:6379/0
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
       JWT_SECRET: ${JWT_SECRET:-dev-only-change-me-please-32bytes!}
       PAYMENT_WEBHOOK_SECRET: ${PAYMENT_WEBHOOK_SECRET:-dev-webhook-secret}
       # 從 .env 帶進容器；沒設定時 AI 端點會回 503，其他功能照常

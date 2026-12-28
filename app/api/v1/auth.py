@@ -6,7 +6,12 @@ from sqlalchemy.exc import IntegrityError
 
 from app.api.deps import DB, CurrentUser
 from app.core.errors import ConflictError, UnauthorizedError
-from app.core.rate_limit import SlidingWindowLimiter, client_ip, get_register_limiter
+from app.core.rate_limit import (
+    SlidingWindowLimiter,
+    client_ip,
+    get_login_limiter,
+    get_register_limiter,
+)
 from app.core.security import create_access_token, hash_password, verify_password
 from app.db.models import User, UserRole
 from app.schemas import LoginIn, RegisterIn, TokenOut, UserOut
@@ -37,7 +42,14 @@ async def register(
 
 
 @router.post("/login")
-async def login(data: LoginIn, db: DB) -> TokenOut:
+async def login(
+    data: LoginIn,
+    db: DB,
+    request: Request,
+    limiter: Annotated[SlidingWindowLimiter, Depends(get_login_limiter)],
+) -> TokenOut:
+    # 在查資料庫與 argon2（刻意很慢）之前就擋：防暴力猜密碼，也防被拿來耗盡 CPU
+    limiter.hit(client_ip(request))
     user = await db.scalar(select(User).where(User.email == data.email.lower()))
     # 帳號不存在與密碼錯誤回同一個訊息，避免被用來探測哪些 email 有註冊
     if user is None or not verify_password(data.password, user.password_hash):
